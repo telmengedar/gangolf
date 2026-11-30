@@ -64,9 +64,12 @@ func TestV3IRCSubmissionIsNotConfirmedDelivery(t *testing.T) {
 			}))
 			defer server.Close()
 			client := messages.New(server.URL, testKey, "99", server.Client(), slog.New(slog.NewTextHandler(&logs, nil)))
-			err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
+			receipt, err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
 			var submission *messages.UnconfirmedSubmission
 			accepted := errors.As(err, &submission)
+			if accepted && (receipt.ID != "77" || receipt.RequestKey != requestKey || receipt.MessageID != "") || !accepted && receipt != (messages.Receipt{}) {
+				t.Fatal("incorrect submission receipt")
+			}
 			if err == nil || attempts != 1 || accepted != (mode == "submitted201" || mode == "submitted200") {
 				t.Fatalf("attempts=%d accepted=%v err=%v", attempts, accepted, err)
 			}
@@ -82,6 +85,7 @@ func TestV3IRCSubmissionIsNotConfirmedDelivery(t *testing.T) {
 func TestV3PaginationIdentityAndOwn(t *testing.T) {
 	bot := inbound("1", "99", "ChangedName")
 	bot["source"].(map[string]string)["transport"] = "irc"
+	bot["source"].(map[string]string)["messageId"] = "platform-own-id"
 	human := inbound("2", "11", "GangolfBot")
 	human["source"].(map[string]string)["transport"] = "irc"
 	intent := inbound("3", "99", "GangolfBot")
@@ -100,6 +104,9 @@ func TestV3PaginationIdentityAndOwn(t *testing.T) {
 	lines, err := client.List(context.Background(), time.Now().Add(-time.Hour))
 	if err != nil || calls != 2 || len(lines) != 3 {
 		t.Fatalf("calls=%d lines=%+v err=%v", calls, lines, err)
+	}
+	if lines[0].SourceMessageID != "platform-own-id" {
+		t.Fatal("platform source identity lost")
 	}
 	windows := window.New("GangolfBot")
 	if added := windows.Ingest(lines, time.Now()); added != 2 {

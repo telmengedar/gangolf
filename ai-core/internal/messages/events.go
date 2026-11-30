@@ -77,7 +77,7 @@ func (c *Client) decode(message wireMessage) (window.Line, bool, error) {
 	if text == "" {
 		return window.Line{}, false, nil
 	}
-	return window.Line{ID: message.ID, Own: message.User.ServiceID == c.bot, Key: window.Key{Service: message.Service, Channel: message.Channel}, Speaker: message.User.Name, Text: text, Time: stamp}, true, nil
+	return window.Line{ID: message.ID, SourceMessageID: message.Source.MessageID, Own: message.User.ServiceID == c.bot, Key: window.Key{Service: message.Service, Channel: message.Channel}, Speaker: message.User.Name, Text: text, Time: stamp}, true, nil
 }
 
 func (c *Client) observation(message wireMessage) (Frame, bool, error) {

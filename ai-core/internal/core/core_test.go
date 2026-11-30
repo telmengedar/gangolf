@@ -75,18 +75,22 @@ func (f *fakeMessages) List(_ context.Context, from time.Time) ([]window.Line, e
 	return out, nil
 }
 
-func (f *fakeMessages) Post(_ context.Context, key window.Key, text string) error {
+func (f *fakeMessages) Post(_ context.Context, key window.Key, text string) (messages.Receipt, error) {
 	f.posts = append(f.posts, posted{key: key, text: text})
 	if f.onPost != nil {
 		f.onPost()
 	}
 	if f.postErr != nil {
-		return f.postErr
+		var submission *messages.UnconfirmedSubmission
+		if errors.As(f.postErr, &submission) {
+			return messages.Receipt{ID: submission.ID, RequestKey: submission.RequestKey}, f.postErr
+		}
+		return messages.Receipt{}, f.postErr
 	}
 	if f.echoPosts {
-		f.store = append(f.store, window.Line{Key: key, Own: true, Speaker: "GangolfBot", Text: text, Time: *f.clock})
+		f.store = append(f.store, window.Line{Key: key, Own: true, SourceMessageID: fmt.Sprintf("fixture-%d", len(f.posts)), Speaker: "GangolfBot", Text: text, Time: *f.clock})
 	}
-	return nil
+	return messages.Receipt{MessageID: fmt.Sprintf("fixture-%d", len(f.posts))}, nil
 }
 
 func (f *fakeMessages) add(key window.Key, speaker, text string, at time.Time) {

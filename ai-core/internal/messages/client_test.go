@@ -99,8 +99,12 @@ func TestV3ReplyPostContract(t *testing.T) {
 		json.NewEncoder(w).Encode(body)
 	})
 	for range 2 {
-		if err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "expected reply"); err != nil {
+		receipt, err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "expected reply")
+		if err != nil {
 			t.Fatal(err)
+		}
+		if receipt.ID != "10" || receipt.MessageID != "twitch-send" || receipt.RequestKey != keys[len(keys)-1] {
+			t.Fatal("confirmed receipt lost exact resource, request or provider identity")
 		}
 	}
 	if len(keys) != 2 || keys[0] == keys[1] {
@@ -165,8 +169,11 @@ func TestV3PostRequiresConfirmedSent(t *testing.T) {
 				}
 				json.NewEncoder(w).Encode(body)
 			})
-			err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
+			receipt, err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
 			success := mode == "sent200" || mode == "sent201"
+			if success && (receipt.ID != "10" || receipt.MessageID != "twitch-id" || receipt.RequestKey == "") || !success && receipt != (messages.Receipt{}) {
+				t.Fatal("incorrect post receipt")
+			}
 			if attempts != 1 || (err == nil) != success {
 				t.Fatalf("attempts=%d err=%v", attempts, err)
 			}
@@ -178,7 +185,10 @@ func TestV3PostRequiresConfirmedSent(t *testing.T) {
 }
 func TestV3TransportAndAuthenticationErrorsNeverExposeSecrets(t *testing.T) {
 	client := messages.New("http://example.invalid", testKey, "99", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) { return nil, errors.New(testKey) })}, quiet())
-	for _, err := range []error{func() error { _, e := client.List(context.Background(), time.Now()); return e }(), client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")} {
+	for _, err := range []error{func() error { _, e := client.List(context.Background(), time.Now()); return e }(), func() error {
+		_, e := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
+		return e
+	}()} {
 		if err == nil || strings.Contains(err.Error(), testKey) {
 			t.Fatalf("err=%v", err)
 		}
@@ -201,8 +211,8 @@ func TestV3PostDisablesTransportReplayAndReportsSafeFailureReference(t *testing.
 		}
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(`{"id":"1234","code":"delivery_outcome_unknown","text":"` + testKey + `"}`)), Header: make(http.Header)}, nil
 	})}, quiet())
-	err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
-	if attempts != 1 || err == nil || !strings.Contains(err.Error(), "id=1234") || !strings.Contains(err.Error(), "code=delivery_outcome_unknown") || strings.Contains(err.Error(), testKey) {
+	receipt, err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
+	if receipt != (messages.Receipt{}) || attempts != 1 || err == nil || !strings.Contains(err.Error(), "id=1234") || !strings.Contains(err.Error(), "code=delivery_outcome_unknown") || strings.Contains(err.Error(), testKey) {
 		t.Fatalf("attempts=%d err=%v", attempts, err)
 	}
 }
@@ -213,7 +223,7 @@ func TestV3PostRejectsUnsupportedTargetsBeforeHTTP(t *testing.T) {
 		return nil, errors.New("unexpected request")
 	})}, quiet())
 	for _, key := range []window.Key{{Service: "twitch", Channel: "123"}, {Service: "Twitch", Channel: "login"}, {Service: "Twitch", Channel: "01"}} {
-		if err := client.Post(context.Background(), key, "reply"); err == nil {
+		if _, err := client.Post(context.Background(), key, "reply"); err == nil {
 			t.Fatal("unsupported target accepted")
 		}
 	}

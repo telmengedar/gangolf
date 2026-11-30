@@ -38,6 +38,7 @@ type liveRig struct {
 	opens      atomic.Int64
 	ready      chan int64
 	posted     chan struct{}
+	postGate   chan struct{}
 	holdPost   atomic.Bool
 	failPost   atomic.Bool
 	holdFence  atomic.Bool
@@ -121,6 +122,14 @@ func (f *liveRig) serve(w http.ResponseWriter, r *http.Request) {
 		if f.failPost.Load() {
 			w.WriteHeader(503)
 			return
+		}
+		if f.postGate != nil {
+			f.posted <- struct{}{}
+			select {
+			case <-f.postGate:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		state := "sent"
 		delivery := map[string]any{"state": state, "messageId": "provider-id", "requestKey": r.Header.Get("Idempotency-Key")}

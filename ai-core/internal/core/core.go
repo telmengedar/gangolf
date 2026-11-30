@@ -31,7 +31,7 @@ const (
 
 // Messages is the online message API as the core uses it.
 type Messages interface {
-	Post(ctx context.Context, key window.Key, text string) error
+	Post(ctx context.Context, key window.Key, text string) (messages.Receipt, error)
 }
 
 // Runner is processor's run endpoint as the core uses it.
@@ -165,19 +165,22 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	if ctx.Err() != nil {
 		return true
 	}
-	if err := c.messages.Post(ctx, key, text); err != nil {
-		var submission *messages.UnconfirmedSubmission
-		if errors.As(err, &submission) {
-			c.logTurn(key, batch, took, len(text), false, "submitted")
-			c.log.Info("submitted; visibility unconfirmed", "channel", key.Channel, "id", submission.ID, "requestKey", submission.RequestKey)
-			c.offerMemory(ctx, key, batch, text)
-			return true
-		}
+	postStarted := c.now()
+	receipt, postErr := c.messages.Post(ctx, key, text)
+	var submission *messages.UnconfirmedSubmission
+	submitted := errors.As(postErr, &submission)
+	if postErr != nil && !submitted {
 		c.logTurn(key, batch, took, len(text), false, "post-failed")
-		c.log.Error("post failed", "channel", key.Channel, "error", err.Error())
+		c.log.Error("post failed", "channel", key.Channel, "error", postErr.Error())
 		return true
 	}
-	c.logTurn(key, batch, took, len(text), false, outcome(result, false))
+	c.windows.RecordReply(batch, text, receipt.MessageID, submitted, postStarted, c.now())
+	if submitted {
+		c.logTurn(key, batch, took, len(text), false, "submitted")
+		c.log.Info("submitted; visibility unconfirmed", "channel", key.Channel, "id", receipt.ID, "requestKey", receipt.RequestKey)
+	} else {
+		c.logTurn(key, batch, took, len(text), false, outcome(result, false))
+	}
 	c.offerMemory(ctx, key, batch, text)
 	return true
 }

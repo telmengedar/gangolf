@@ -72,9 +72,9 @@ type sink struct {
 	posts     []post
 }
 
-func (s *sink) Post(_ context.Context, key window.Key, text string) error {
+func (s *sink) Post(_ context.Context, key window.Key, text string) (messages.Receipt, error) {
 	s.posts = append(s.posts, post{key.Service, key.Channel, text})
-	return nil
+	return messages.Receipt{}, nil
 }
 func (s *sink) Open(context.Context) (messages.Feed, error) { return s, nil }
 func (s *sink) Sync(_ context.Context, _ time.Time, consume func(messages.Frame) error) error {
