@@ -28,10 +28,11 @@ type Line struct {
 	ID  string
 	Own bool
 	Key
-	Speaker        string
-	Text           string
-	Time           time.Time
-	CannotStartRun bool
+	SourceMessageID string
+	Speaker         string
+	Text            string
+	Time            time.Time
+	CannotStartRun  bool
 }
 
 // Exchange is one earlier turn: what was said and, when Gangolf answered, the answer.
@@ -55,6 +56,8 @@ type Batch struct {
 	History []Exchange
 	Pending int
 	Dropped int
+	owner   *Windows
+	origin  *entry
 }
 
 type entry struct {
@@ -62,6 +65,7 @@ type entry struct {
 	arrived time.Time
 	bot     bool
 	pending bool
+	reply   *acceptedReply
 }
 
 // Windows holds the per-channel line windows and the dedupe memory of one core.
@@ -110,6 +114,9 @@ func (w *Windows) Ingest(lines []Line, now time.Time) int {
 			}
 			return entries[i].Time.Before(entries[j].Time)
 		})
+	}
+	for key := range w.lines {
+		w.reconcileEchoes(key, now)
 	}
 	return added
 }
@@ -168,6 +175,9 @@ func (w *Windows) Evict(now time.Time) {
 		for i := len(entries) - 1; i >= 0; i-- {
 			rank++
 			e := entries[i]
+			if e.reply != nil {
+				rank++
+			}
 			if e.pending || (rank <= MaxLines && now.Sub(e.Time) <= MaxAge) {
 				kept = append(kept, e)
 			}
@@ -241,6 +251,8 @@ func (w *Windows) Take(key Key) Batch {
 		History: history(entries),
 		Pending: len(pending),
 		Dropped: dropped,
+		owner:   w,
+		origin:  pending[len(pending)-1],
 	}
 	for _, e := range pending {
 		e.pending = false
@@ -263,12 +275,21 @@ func history(entries []*entry) []Exchange {
 		}
 		switch {
 		case e.bot:
-			bot = append(bot, e.Text)
+			if len(user) == 0 && len(exchanges) > 0 {
+				last := &exchanges[len(exchanges)-1]
+				last.Reply += "\n" + e.Text
+			} else {
+				bot = append(bot, e.Text)
+			}
 		default:
 			if len(bot) > 0 {
 				flush()
 			}
 			user = append(user, speak(e))
+			if e.reply != nil {
+				bot = append(bot, e.reply.text)
+				flush()
+			}
 		}
 	}
 	flush()

@@ -62,6 +62,7 @@ type wireMessage struct {
 type wireSource struct {
 	Kind      string  `json:"kind"`
 	Transport *string `json:"transport"`
+	MessageID string  `json:"messageId"`
 }
 
 type wireDelivery struct {
@@ -129,45 +130,45 @@ func (c *Client) List(ctx context.Context, from time.Time) ([]window.Line, error
 }
 
 // Post makes one delivery attempt and succeeds only on a matching confirmed sent resource.
-func (c *Client) Post(ctx context.Context, key window.Key, text string) error {
+func (c *Client) Post(ctx context.Context, key window.Key, text string) (Receipt, error) {
 	if key.Service != "Twitch" || !decimal(key.Channel) {
-		return errors.New("post message: unsupported channel")
+		return Receipt{}, errors.New("post message: unsupported channel")
 	}
 	marker := wireUser{Service: "Twitch", ServiceID: BotServiceID, Name: BotServiceID}
 	payload := postMessage{Service: key.Service, Channel: key.Channel, User: marker, Chunks: []postChunk{{Type: 0, Data: text}}}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return errors.New("post message: invalid body")
+		return Receipt{}, errors.New("post message: invalid body")
 	}
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
-		return errors.New("post message: request key unavailable")
+		return Receipt{}, errors.New("post message: request key unavailable")
 	}
 	requestKey := hex.EncodeToString(random)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v3/messages", bytes.NewReader(encoded))
 	if err != nil {
-		return errors.New("post message: invalid request")
+		return Receipt{}, errors.New("post message: invalid request")
 	}
 	request.GetBody = nil
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", requestKey)
 	body, err := c.do(request)
 	if err != nil {
-		return fmt.Errorf("post message requestKey=%s: %w", requestKey, err)
+		return Receipt{}, fmt.Errorf("post message requestKey=%s: %w", requestKey, err)
 	}
 	var result wireMessage
 	if json.Unmarshal(body, &result) != nil || !resourceID(result.ID) || result.Service != key.Service || result.Channel != key.Channel || result.User != marker || result.TTS == nil || *result.TTS || len(result.ReplyTo) != 0 && string(result.ReplyTo) != "null" || len(result.Chunks) != 1 || chunkKind(result.Chunks[0].Type) != kindText || result.Chunks[0].Data != text || result.Source != nil || result.Delivery == nil || result.Delivery.RequestKey != requestKey {
-		return fmt.Errorf("post message requestKey=%s: delivery unconfirmed", requestKey)
+		return Receipt{}, fmt.Errorf("post message requestKey=%s: delivery unconfirmed", requestKey)
 	}
 	if result.Delivery.Transport == "irc" && result.Delivery.State == "submitted" && len(result.Delivery.MessageID) == 0 {
-		return &UnconfirmedSubmission{ID: result.ID, RequestKey: requestKey}
+		return Receipt{ID: result.ID, RequestKey: requestKey}, &UnconfirmedSubmission{ID: result.ID, RequestKey: requestKey}
 	}
 	var messageID string
 	if result.Delivery.Transport != "" || result.Delivery.State != "sent" || json.Unmarshal(result.Delivery.MessageID, &messageID) != nil || messageID == "" {
-		return fmt.Errorf("post message requestKey=%s: delivery unconfirmed", requestKey)
+		return Receipt{}, fmt.Errorf("post message requestKey=%s: delivery unconfirmed", requestKey)
 	}
 	c.log.Info("message delivery confirmed", "id", result.ID, "requestKey", requestKey)
-	return nil
+	return Receipt{ID: result.ID, RequestKey: requestKey, MessageID: messageID}, nil
 }
 
 func (c *Client) do(request *http.Request) ([]byte, error) {

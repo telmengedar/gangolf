@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,19 +13,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/telmengedar/gangolf/ai-core/internal/messages"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
 type processSink struct {
-	posts []string
-	keys  []window.Key
+	posts     []string
+	keys      []window.Key
+	afterPost func()
+	postError error
 }
 
-func (s *processSink) Post(_ context.Context, key window.Key, text string) error {
+func (s *processSink) Post(_ context.Context, key window.Key, text string) (messages.Receipt, error) {
 	s.posts = append(s.posts, text)
 	s.keys = append(s.keys, key)
-	return nil
+	if s.afterPost != nil {
+		s.afterPost()
+	}
+	var submission *messages.UnconfirmedSubmission
+	if errors.As(s.postError, &submission) {
+		return messages.Receipt{ID: submission.ID, RequestKey: submission.RequestKey}, s.postError
+	}
+	return messages.Receipt{}, s.postError
 }
 
 func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
@@ -99,6 +111,11 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 			} else if len(sink.posts) != 0 {
 				t.Fatalf("withheld output posted=%v", sink.posts)
 			}
+			c.windows.Ingest([]window.Line{{ID: "5", Key: key, Speaker: "Mara", Text: "follow up", Time: now}}, now)
+			next := c.windows.Take(key)
+			if got := next.History[len(next.History)-1].Reply; got != tc.post {
+				t.Fatalf("retained reply=%q want accepted post=%q", got, tc.post)
+			}
 			if strings.Contains(logs.String(), "private checker feedback") || strings.Contains(logs.String(), "leaking draft") {
 				t.Fatal("failure diagnostic leaked product text")
 			}
@@ -133,5 +150,39 @@ func TestTurn_CancelledProcess_ForbidsDelivery(t *testing.T) {
 	}
 	if len(sink.posts) != 0 {
 		t.Fatal("cancelled reply posted")
+	}
+	c.windows.Ingest([]window.Line{{ID: "2", Key: key, Speaker: "Mara", Text: "later", Time: now}}, now)
+	if next := c.windows.Take(key); len(next.History) != 1 || next.History[0].Reply != "" {
+		t.Fatal("canceled result entered own history")
+	}
+}
+
+func TestTurn_AcceptedPostCancellation_RetainsReply(t *testing.T) {
+	for _, submitted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("submitted_%t", submitted), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, `{"process":{"id":81,"name":"fixture","hash":"`+strings.Repeat("a", 64)+`"},"status":"completed","output":{"reply":"accepted answer","silent":false}}`)
+			}))
+			defer server.Close()
+			sink := &processSink{afterPost: cancel}
+			if submitted {
+				sink.postError = &messages.UnconfirmedSubmission{ID: "7", RequestKey: "fixture-key"}
+			}
+			now := time.Now()
+			key := window.Key{Service: "Twitch", Channel: "101"}
+			c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+			c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "first", Time: now}}, now)
+			c.turn(ctx, key)
+			if ctx.Err() == nil || len(sink.posts) != 1 {
+				t.Fatal("post-success cancellation not exercised")
+			}
+			c.windows.Ingest([]window.Line{{ID: "2", Key: key, Speaker: "Mara", Text: "next", Time: now.Add(time.Second)}}, now)
+			next := c.windows.Take(key)
+			if len(next.History) != 1 || next.History[0].Reply != "accepted answer" {
+				t.Fatal("accepted post lost when context canceled after completion")
+			}
+		})
 	}
 }

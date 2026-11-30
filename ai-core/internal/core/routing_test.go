@@ -221,7 +221,8 @@ func TestARoutedLineWrittenDuringARunIsContextAndStartsNoFollowUpRun(t *testing.
 	if len(r.runner.calls) != 2 {
 		t.Fatalf("runs = %d, want a second run on the line written after the first", len(r.runner.calls))
 	}
-	if !strings.Contains(r.runner.calls[1].history[0].Input, hostSpeaker+": "+inRunLine) {
-		t.Fatalf("history = %+v, want the routed in-run line as context", r.runner.calls[1].history)
+	history := r.runner.calls[1].history
+	if len(history) != 2 || history[0].Input != "vesper: "+firstLine || history[0].Reply == "" || history[1].Input != hostSpeaker+": "+inRunLine || history[1].Reply != "" {
+		t.Fatalf("history = %+v, want original answered batch then separate routed in-run context", history)
 	}
 }
