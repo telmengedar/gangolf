@@ -156,6 +156,7 @@
         },
         "key": "assess_situation",
         "kind": "judgement",
+        "thinking": true,
         "version": 2
       }
     },
@@ -236,6 +237,7 @@
         },
         "key": "compose_response",
         "kind": "judgement",
+        "thinking": false,
         "version": 2
       }
     },
