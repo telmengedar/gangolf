@@ -24,9 +24,11 @@ type ProcessClient struct {
 
 // ProcessError identifies a failed workflow without exposing model or history text.
 type ProcessError struct {
-	Code   string
-	Status int
-	Cause  error
+	Code        string
+	Status      int
+	Cause       error
+	ProcessID   int64
+	Diagnostics *ProcessDiagnostics
 }
 
 type workflowExchange struct {
@@ -57,7 +59,7 @@ func NewProcess(base string, processID, personaID int64, client *http.Client) *P
 // Run retains attributed conversation as data and returns only declared final output.
 func (c *ProcessClient) Run(ctx context.Context, input string, history []window.Exchange) (Result, error) {
 	if c.processID <= 0 || c.personaID <= 0 {
-		return Result{}, &ProcessError{Code: "invalid_binding"}
+		return Result{}, &ProcessError{Code: "invalid_binding", ProcessID: c.processID}
 	}
 	status, body, err := c.requestProcess(ctx, map[string]any{"message": input, "history": workflowHistory(history), "persona": c.personaID})
 	if err != nil {
@@ -86,28 +88,28 @@ func (c *ProcessClient) requestProcess(ctx context.Context, arguments map[string
 		"arguments": arguments,
 	})
 	if err != nil {
-		return 0, nil, &ProcessError{Code: "invalid_request", Cause: err}
+		return 0, nil, &ProcessError{Code: "invalid_request", Cause: err, ProcessID: c.processID}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/process-runs", bytes.NewReader(encoded))
 	if err != nil {
-		return 0, nil, &ProcessError{Code: "invalid_request", Cause: err}
+		return 0, nil, &ProcessError{Code: "invalid_request", Cause: err, ProcessID: c.processID}
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return 0, nil, &ProcessError{Code: "transport", Cause: err}
+		return 0, nil, &ProcessError{Code: "transport", Cause: err, ProcessID: c.processID}
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
-		return 0, nil, &ProcessError{Code: "read_response", Status: response.StatusCode, Cause: err}
+		return 0, nil, &ProcessError{Code: "read_response", Status: response.StatusCode, Cause: err, ProcessID: c.processID}
 	}
 	return response.StatusCode, body, nil
 }
 
 func (c *ProcessClient) envelope(status int, body []byte) (map[string]json.RawMessage, error) {
 	invalid := func(code string) (map[string]json.RawMessage, error) {
-		return nil, &ProcessError{Code: code, Status: status}
+		return nil, &ProcessError{Code: code, Status: status, ProcessID: c.processID}
 	}
 	envelope, err := processObject(body)
 	if err != nil {
@@ -129,7 +131,7 @@ func (c *ProcessClient) envelope(status int, body []byte) (map[string]json.RawMe
 				return invalid("invalid_response")
 			}
 		}
-		return invalid(code)
+		return nil, &ProcessError{Code: code, Status: status, ProcessID: c.processID, Diagnostics: c.failureDiagnostics(status, code, envelope)}
 	}
 	var state string
 	if status != http.StatusOK || json.Unmarshal(envelope["status"], &state) != nil || state != "completed" {
@@ -152,7 +154,9 @@ func (c *ProcessClient) decode(status int, body []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	invalid := func(code string) (Result, error) { return Result{}, &ProcessError{Code: code, Status: status} }
+	invalid := func(code string) (Result, error) {
+		return Result{}, &ProcessError{Code: code, Status: status, ProcessID: c.processID}
+	}
 	output, err := processObject(envelope["output"])
 	var reply *string
 	var silent *bool
