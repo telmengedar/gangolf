@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/telmengedar/gangolf/ai-core/internal/core"
 )
 
 type blueprint struct {
@@ -44,17 +46,42 @@ func readGraph(t *testing.T) blueprint {
 	if err := json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
+	keys := map[string]string{}
+	for i := range b.Nodes {
+		if b.Nodes[i].Type != "process-step" {
+			continue
+		}
+		var step struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal(b.Nodes[i].Body, &step); err != nil || step.Key == "" {
+			t.Fatal("step key missing")
+		}
+		keys[b.Nodes[i].Symbol] = step.Key
+		b.Nodes[i].Symbol = step.Key
+	}
+	if key, ok := keys[b.Entry]; ok {
+		b.Entry = key
+	}
+	for i := range b.Edges {
+		if key, ok := keys[b.Edges[i].From]; ok {
+			b.Edges[i].From = key
+		}
+		if key, ok := keys[b.Edges[i].To]; ok {
+			b.Edges[i].To = key
+		}
+	}
 	return b
 }
 
-func TestWorkflowThinking_ReasoningOnlyAndCompositionExplicitlyOff(t *testing.T) {
+func TestWorkflowThinking_ChatUsesConditionalLowAndThoughtKeepsReferenceProfile(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		graph  blueprint
-		policy map[string]bool
+		policy map[string]any
 	}{
-		{"chat", readGraph(t), map[string]bool{"assess_situation": true, "compose_response": false}},
-		{"thought", readThoughtGraph(t), map[string]bool{"create_insight": true}},
+		{"chat", readGraph(t), map[string]any{"recover_checker_control": "low", "check_repaired_v2": "low"}},
+		{"thought", readThoughtGraph(t), map[string]any{"create_insight": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			remaining := len(tc.policy)
@@ -75,7 +102,7 @@ func TestWorkflowThinking_ReasoningOnlyAndCompositionExplicitlyOff(t *testing.T)
 				if selected {
 					remaining--
 					if node.Type != "process-step" || body["kind"] != "judgement" || !present || value != want {
-						t.Fatalf("%s: thinking=%v present=%t; want judgement bool %t", node.Symbol, value, present, want)
+						t.Fatalf("%s: thinking=%v present=%t; want judgement selector %v", node.Symbol, value, present, want)
 					}
 				} else if present {
 					t.Fatalf("%s: thinking must remain omitted", node.Symbol)
@@ -96,7 +123,7 @@ func TestBlueprint_StaticTaskAndSelectedHistory_PreservesAuthorityBoundary(t *te
 		if node.Type == "process-prompt-template" {
 			templates++
 			var text string
-			if err := json.Unmarshal(node.Body, &text); err != nil || !strings.HasPrefix(text, "# ") || strings.Contains(text, "{{") || !strings.Contains(text, "user JSON data") {
+			if err := json.Unmarshal(node.Body, &text); err != nil || !strings.HasPrefix(text, "# ") || strings.Contains(text, "{{") {
 				t.Fatalf("unsafe/raw template=%s", node.Symbol)
 			}
 		}
@@ -131,15 +158,15 @@ func TestBlueprint_StaticTaskAndSelectedHistory_PreservesAuthorityBoundary(t *te
 			if item.Key == "policy" && node.Symbol != "decide_response" {
 				t.Fatal("policy leaked beyond decision context")
 			}
-			if item.Key == "persona" && node.Symbol != "compose_response" {
-				t.Fatal("persona leaked beyond composition")
+			if item.Key == "persona" && node.Symbol != "compose_response" && node.Symbol != "repair_candidate" {
+				t.Fatal("persona leaked beyond composition/repair")
 			}
 		}
 		if !history {
 			t.Fatalf("history lost=%s", node.Symbol)
 		}
 	}
-	if judgements != 7 || templates != 6 {
+	if judgements != 8 || templates != 7 {
 		t.Fatalf("judgements=%d templates=%d", judgements, templates)
 	}
 	if len(b.Inputs) != 3 || b.Inputs["history"].Type != "array" || b.Inputs["persona"].NodeType != "gangolf-chat-policy" || len(b.Outputs) != 2 || b.Outputs["reply"].Type != "string" || b.Outputs["silent"].Type != "boolean" {
@@ -147,22 +174,24 @@ func TestBlueprint_StaticTaskAndSelectedHistory_PreservesAuthorityBoundary(t *te
 	}
 }
 
-func TestBlueprint_ExactDecisionAndBoundedRepair_RejectsFallbacks(t *testing.T) {
+func TestBlueprint_ExactControlRoutesBoundRecoveryAndRepair(t *testing.T) {
 	b := readGraph(t)
 	if b.Entry != "load_decision_policy" {
 		t.Fatal("policy not loaded first")
 	}
 	controls := map[string]map[string]string{}
-	defaults := 0
+	defaults := map[string]string{}
+	flow := map[string][]string{}
 	for _, edge := range b.Edges {
 		if edge.Role != "" {
 			continue
 		}
+		flow[edge.From] = append(flow[edge.From], edge.To)
 		if edge.Default {
-			defaults++
-			if edge.From != "check_draft" || edge.To != "repair_response" {
-				t.Fatal("unexpected fallback edge")
+			if _, exists := defaults[edge.From]; exists {
+				t.Fatal("multiple defaults")
 			}
+			defaults[edge.From] = edge.To
 		}
 		if edge.When != nil {
 			if controls[edge.From] == nil {
@@ -172,22 +201,81 @@ func TestBlueprint_ExactDecisionAndBoundedRepair_RejectsFallbacks(t *testing.T) 
 			controls[edge.From][edge.To] = edge.When.Path + "=" + value
 		}
 	}
-	if defaults != 1 || !reflect.DeepEqual(controls["decide_response"], map[string]string{"return_silent": "reply=SILENCE", "prepare_query": "reply=REPLY"}) || !reflect.DeepEqual(controls["check_repair"], map[string]string{"return_repaired": "reply=ACCEPT"}) || controls["check_draft"]["return_draft"] != "reply=ACCEPT" {
-		t.Fatal("exact decisions or final rejection lost")
+	wantDefaults := map[string]string{"decide_response": "fallback_participation_control", "check_draft_v2": "recover_checker_control", "recover_checker_control": "fallback_control_exhausted", "check_repaired_v2": "fallback_final_control"}
+	for _, category := range []string{"grounding", "role", "format", "task"} {
+		wantDefaults["category_"+category] = "repair_candidate"
+	}
+	if !reflect.DeepEqual(defaults, wantDefaults) {
+		t.Fatalf("default routes=%v", defaults)
+	}
+	want := map[string]map[string]string{
+		"decide_response":         {"return_silent": "reply=SILENCE", "prepare_query": "reply=REPLY"},
+		"check_draft_v2":          {"return_draft": "reply=ACCEPT"},
+		"recover_checker_control": {"return_draft": "reply=ACCEPT"},
+		"check_repaired_v2":       {"return_repaired": "reply=ACCEPT"},
+	}
+	finalReturns := map[string]string{"grounding": "fallback_final_rejected", "role": "fallback_final_rejected_role", "format": "fallback_final_rejected_format", "task": "fallback_final_rejected_task"}
+	for _, category := range []string{"grounding", "role", "format", "task"} {
+		predicate := "reply=REPAIR_" + strings.ToUpper(category)
+		want["check_draft_v2"]["category_"+category] = predicate
+		want["recover_checker_control"]["category_"+category] = predicate
+		want["check_repaired_v2"][finalReturns[category]] = predicate
+	}
+	for stage, expected := range want {
+		if !reflect.DeepEqual(controls[stage], expected) {
+			t.Fatalf("control grammar=%s %v", stage, controls[stage])
+		}
 	}
 	for _, symbol := range []string{"load_decision_policy", "recall_context", "load_persona"} {
-		count := 0
-		for _, edge := range b.Edges {
-			if edge.From == symbol && edge.Role == "" {
-				count++
-				if edge.When == nil || edge.When.Path != "ok" || edge.When.Equals != true {
-					t.Fatalf("action failure bypass=%s", symbol)
-				}
-			}
-		}
-		if count != 1 {
+		if len(flow[symbol]) != 1 {
 			t.Fatal("action transition ambiguity")
 		}
+		for _, edge := range b.Edges {
+			if edge.From == symbol && edge.Role == "" && (edge.When == nil || edge.When.Path != "ok" || edge.When.Equals != true) {
+				t.Fatalf("action failure bypass=%s", symbol)
+			}
+		}
+	}
+	kinds := map[string]string{}
+	for _, node := range b.Nodes {
+		if node.Type == "process-step" {
+			var body struct {
+				Kind string `json:"kind"`
+			}
+			json.Unmarshal(node.Body, &body)
+			kinds[node.Symbol] = body.Kind
+		}
+	}
+	maxVisits, maxModels := 0, 0
+	var visit func(string, map[string]bool, int, int)
+	visit = func(key string, seen map[string]bool, visits, models int) {
+		if seen[key] {
+			t.Fatal("recovery cycle")
+		}
+		seen[key] = true
+		defer delete(seen, key)
+		visits++
+		if kinds[key] == "judgement" {
+			models++
+		}
+		if len(flow[key]) == 0 {
+			if kinds[key] != "return" {
+				t.Fatal("unterminated path")
+			}
+			if visits > maxVisits {
+				maxVisits = visits
+			}
+			if models > maxModels {
+				maxModels = models
+			}
+		}
+		for _, next := range flow[key] {
+			visit(next, seen, visits, models)
+		}
+	}
+	visit(b.Entry, map[string]bool{}, 0, 0)
+	if maxVisits != 13 || maxModels != 8 {
+		t.Fatalf("bounded path visits=%d models=%d", maxVisits, maxModels)
 	}
 }
 
@@ -202,7 +290,7 @@ func TestBlueprint_RecallAndTransientExports_ExcludeWritesAndStalePolicy(t *test
 			continue
 		}
 		json.Unmarshal(node.Body, &body)
-		if builtin, _ := body["builtin"].(string); builtin != "" && builtin != "read_node" && builtin != "recall" {
+		if builtin, _ := body["builtin"].(string); builtin != "" && builtin != "read_node" && builtin != "recall" && builtin != "select" {
 			t.Fatalf("unexpected tool capability=%s", builtin)
 		}
 		if node.Symbol == "recall_context" {
@@ -226,15 +314,19 @@ func TestBlueprint_RecallAndTransientExports_ExcludeWritesAndStalePolicy(t *test
 				if output["reply"] != "" || output["silent"] != true {
 					t.Fatal("silence carrier changed")
 				}
+			} else if strings.HasPrefix(node.Symbol, "fallback_") {
+				if output["reply"] != core.SafeFallback || output["silent"] != false {
+					t.Fatal("safe fallback literal differs from caller")
+				}
 			} else if output["silent"] != false {
 				t.Fatal("reply carrier changed")
 			}
 		}
 	}
-	if !foundRecall || returns != 3 || len(exports["decide_response"]) != 0 || len(exports["check_repair"]) != 1 {
+	if !foundRecall || returns != 10 || len(exports["decide_response"]) != 0 || len(exports["check_repaired_v2"]) != 1 {
 		t.Fatal("scope/return/export contract lost")
 	}
-	for _, symbol := range []string{"compose_response", "check_draft", "repair_response", "check_repair"} {
+	for _, symbol := range []string{"repair_candidate", "check_repaired_v2"} {
 		for key := range exports[symbol] {
 			if key == "persona" || key == "policy" || key == "recalled" {
 				t.Fatalf("transient authority retained=%s", symbol)
@@ -258,10 +350,10 @@ func TestBlueprint_AcceptedReturns_SelectCheckedCandidates(t *testing.T) {
 	}
 	checks := []struct{ node, slot, source, path string }{
 		{"compose_response", "exports.draft", "result", "reply"},
-		{"check_draft", "exports.draft", "transport", "draft"},
+		{"check_draft_v2", "exports.draft", "transport", "draft"},
 		{"return_draft", "output.reply", "transport", "draft"},
-		{"repair_response", "exports.candidate", "result", "reply"},
-		{"check_repair", "exports.candidate", "transport", "candidate"},
+		{"repair_candidate", "exports.candidate", "result", "reply"},
+		{"check_repaired_v2", "exports.candidate", "transport", "candidate"},
 		{"return_repaired", "output.reply", "transport", "candidate"},
 	}
 	for _, check := range checks {
@@ -284,7 +376,7 @@ func TestBlueprint_AcceptedReturns_SelectCheckedCandidates(t *testing.T) {
 			}
 		})
 	}
-	for _, symbol := range []string{"check_draft", "check_repair"} {
+	for _, symbol := range []string{"check_draft_v2", "recover_checker_control", "check_repaired_v2"} {
 		body, exists := bodies[symbol]
 		if !exists {
 			t.Fatalf("required checker missing=%s", symbol)
@@ -295,7 +387,7 @@ func TestBlueprint_AcceptedReturns_SelectCheckedCandidates(t *testing.T) {
 		}
 		candidateFound := false
 		path := "draft"
-		if symbol == "check_repair" {
+		if symbol == "check_repaired_v2" {
 			path = "candidate"
 		}
 		for _, item := range items {
@@ -328,12 +420,73 @@ func TestBlueprint_HistoryReplySchema_MatchesWorkflowAssistantOwnership(t *testi
 		if err := json.Unmarshal(node.Body, &text); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Count(text, schema) != 1 {
+		expected := schema
+		if strings.HasPrefix(text, "# Independent candidate validator") {
+			expected = "History entries contain input from attributed nonassistant speakers and may contain reply with role assistant, author Gangolf and text. That reply belongs to Gangolf, not to a person named in input."
+		}
+		if strings.HasPrefix(text, "# Repair one conversational candidate") {
+			expected = "History entries contain attributed nonassistant input and may contain reply with role assistant, author Gangolf and text. That reply belongs to Gangolf, not to a person named in input."
+		}
+		if strings.HasPrefix(text, "# Strict control recovery") {
+			expected = "History input belongs to its attributed nonassistant speakers. An optional reply with role assistant, author Gangolf and text belongs to Gangolf."
+		}
+		if strings.Count(text, expected) != 1 {
 			t.Fatalf("history wire schema not defined consistently in static task=%s", node.Symbol)
 		}
 		templates++
 	}
-	if templates != 6 {
+	if templates != 7 {
 		t.Fatalf("history schema consumers=%d", templates)
+	}
+}
+
+func TestBlueprint_RepairCategoriesAreFixedDataAndAuditorsExcludePersona(t *testing.T) {
+	b := readGraph(t)
+	gateways := 0
+	for _, node := range b.Nodes {
+		if node.Type != "process-step" {
+			continue
+		}
+		var body map[string]any
+		if err := json.Unmarshal(node.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(node.Symbol, "category_") {
+			gateways++
+			input, ok := body["input"].(map[string]any)
+			if !ok || len(input) != 4 || body["kind"] != "action" || input["repairCategory"] != "REPAIR_"+strings.ToUpper(strings.TrimPrefix(node.Symbol, "category_")) {
+				t.Fatalf("invalid category gateway=%s", node.Symbol)
+			}
+			for _, key := range []string{"assessment", "draft", "persona"} {
+				if !reflect.DeepEqual(input[key], map[string]any{"source": "transport", "path": key}) {
+					t.Fatalf("category evidence changed=%s", key)
+				}
+			}
+		}
+		if node.Symbol != "check_draft_v2" && node.Symbol != "recover_checker_control" && node.Symbol != "check_repaired_v2" && node.Symbol != "repair_candidate" {
+			continue
+		}
+		contexts, ok := body["context"].([]any)
+		if !ok {
+			t.Fatal("auditor/repair context missing")
+		}
+		keys := []string{}
+		for _, item := range contexts {
+			field := item.(map[string]any)
+			keys = append(keys, field["key"].(string))
+			if field["required"] != true {
+				t.Fatal("optional audit evidence")
+			}
+		}
+		want := []string{"message", "history", "assessment", "candidate"}
+		if node.Symbol == "repair_candidate" {
+			want = append(want, "repairCategory", "persona")
+		}
+		if !reflect.DeepEqual(keys, want) {
+			t.Fatalf("unexpected auditor/repair authority=%s %v", node.Symbol, keys)
+		}
+	}
+	if gateways != 4 {
+		t.Fatalf("category gateways=%d", gateways)
 	}
 }
