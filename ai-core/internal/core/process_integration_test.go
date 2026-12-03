@@ -46,9 +46,9 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 	}{
 		{"reply", `{"reply":"Gangolf: supported correction","silent":false}`, 200, 1, "supported correction"},
 		{"silence", `{"reply":"","silent":true}`, 200, 1, ""},
-		{"malformed", `{"reply":"leaking draft","silent":true}`, 200, 1, ""},
-		{"final reject", `{"reply":"leaking draft","silent":false}`, 422, 1, ""},
-		{"sanitized empty", `{"reply":"Gangolf:","silent":false}`, 200, 1, ""},
+		{"malformed", `{"reply":"leaking draft","silent":true}`, 200, 1, SafeFallback},
+		{"final reject", `{"reply":"leaking draft","silent":false}`, 422, 1, SafeFallback},
+		{"sanitized empty", `{"reply":"Gangolf:","silent":false}`, 200, 1, SafeFallback},
 		{"duplicate", `{"reply":"previous reply","silent":false}`, 200, 2, ""},
 	}
 	for _, tc := range cases {

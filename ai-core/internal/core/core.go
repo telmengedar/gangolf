@@ -126,14 +126,11 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		return true
 	}
 	took := c.now().Sub(started)
-	if err != nil {
-		fields := []any{"channel", key.Channel, "pending", batch.Pending, "dropped", batch.Dropped, "error", err.Error()}
-		c.log.Error("run failed", append(fields, processFailureFields(err)...)...)
+	if cancelledRun(err) {
 		return true
 	}
-	text := sanitize(result.Reply, c.labels)
-	silent := result.Silent || text == ""
-	if !silent && repeated(text, batch.History) {
+	text, silent, fallback := c.prepareReply(key, result, err, "run failed")
+	if !silent && !fallback && repeated(text, batch.History) {
 		notice := fmt.Sprintf("You violated your contract and failed to behave like a natural conversation partner. Your answer %q was not sent: it repeats a reply you already gave earlier in this conversation. Reply to the request with something you have not said before.", text)
 		retryInput := appendNotice(input, notice)
 		c.log.Info("repeat detected; requesting a fresh answer", "service", key.Service, "channel", key.Channel, "outcome", "repeat-reask", "violations", len(c.violations[key]))
@@ -143,16 +140,12 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		}
 		retry, retryErr := c.runner.Run(ctx, retryInput, batch.History)
 		took += c.now().Sub(retryStarted)
-		if retryErr != nil {
-			fields := []any{"service", key.Service, "channel", key.Channel, "error", retryErr.Error()}
-			c.log.Error("repeat re-ask failed", append(fields, processFailureFields(retryErr)...)...)
-			c.logTurn(key, batch, took, 0, true, "repeat-reask-failed")
+		if ctx.Err() != nil || cancelledRun(retryErr) {
 			return true
 		}
-		text = sanitize(retry.Reply, c.labels)
-		silent = retry.Silent || text == ""
+		text, silent, fallback = c.prepareReply(key, retry, retryErr, "repeat re-ask failed")
 		result = retry
-		if !silent && repeated(text, batch.History) {
+		if !silent && !fallback && repeated(text, batch.History) {
 			c.violations[key] = append(c.violations[key], c.now())
 			count := len(c.violations[key])
 			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", count, "window", repeatViolationWindow)
@@ -173,7 +166,7 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	submitted := errors.As(postErr, &submission)
 	if postErr != nil && !submitted {
 		c.logTurn(key, batch, took, len(text), false, "post-failed")
-		c.log.Error("post failed", "channel", key.Channel, "error", postErr.Error())
+		c.log.Error("post failed", "channel", key.Channel, "outcome", "delivery-error")
 		return true
 	}
 	c.windows.RecordReply(batch, text, receipt.MessageID, submitted, postStarted, c.now())
@@ -181,9 +174,15 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		c.logTurn(key, batch, took, len(text), false, "submitted")
 		c.log.Info("submitted; visibility unconfirmed", "channel", key.Channel, "id", receipt.ID, "requestKey", receipt.RequestKey)
 	} else {
-		c.logTurn(key, batch, took, len(text), false, outcome(result, false))
+		kind := outcome(result, false)
+		if fallback {
+			kind = "safe-fallback"
+		}
+		c.logTurn(key, batch, took, len(text), false, kind)
 	}
-	c.offerMemory(ctx, key, batch, text)
+	if !fallback {
+		c.offerMemory(ctx, key, batch, text)
+	}
 	return true
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
-func TestTurn_ProcessFailureLogsSafeStageWithoutPosting(t *testing.T) {
+func TestTurn_ProcessFailureLogsSafeStageWithFallback(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -35,11 +35,11 @@ func TestTurn_ProcessFailureLogsSafeStageWithoutPosting(t *testing.T) {
 	if !c.turn(context.Background(), key) || calls != 1 {
 		t.Fatal("failed workflow not exercised exactly once")
 	}
-	if len(sink.posts) != 0 {
-		t.Fatal("failed workflow posted")
+	if len(sink.posts) != 1 || sink.posts[0] != SafeFallback {
+		t.Fatal("failed workflow did not post exact fallback")
 	}
 	var row map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &row); err != nil {
+	if err := json.Unmarshal([]byte(strings.Split(strings.TrimSpace(logs.String()), "\n")[0]), &row); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]any{"msg": "run failed", "errorCode": "invalid_transition", "httpStatus": float64(422), "processID": float64(81), "returnedProcessID": float64(81), "processHash": strings.Repeat("a", 64), "tracePresent": true, "traceCount": float64(1), "failedStepID": float64(94), "failedOrdinal": float64(1), "failedKind": "judgement"} {
@@ -75,8 +75,8 @@ func TestTurn_RepeatFailureLogsSameSafeStage(t *testing.T) {
 	if !c.turn(context.Background(), key) || calls != 2 {
 		t.Fatal("repeat failure was not exercised exactly twice")
 	}
-	if len(sink.posts) != 0 {
-		t.Fatal("failed repeat posted")
+	if len(sink.posts) != 1 || sink.posts[0] != SafeFallback {
+		t.Fatal("failed repeat did not post exact fallback")
 	}
 	found := false
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -96,7 +96,7 @@ func TestTurn_RepeatFailureLogsSameSafeStage(t *testing.T) {
 	}
 }
 
-func TestTurn_InvalidFailureMetadataRemainsUnknownWithoutPosting(t *testing.T) {
+func TestTurn_InvalidFailureMetadataRemainsUnknownWithFallback(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -113,11 +113,11 @@ func TestTurn_InvalidFailureMetadataRemainsUnknownWithoutPosting(t *testing.T) {
 	if !c.turn(context.Background(), key) || calls != 1 {
 		t.Fatal("invalid diagnostic scenario not exercised")
 	}
-	if len(sink.posts) != 0 {
-		t.Fatal("failed response posted")
+	if len(sink.posts) != 1 || sink.posts[0] != SafeFallback {
+		t.Fatal("failed response did not post exact fallback")
 	}
 	var row map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &row); err != nil {
+	if err := json.Unmarshal([]byte(strings.Split(strings.TrimSpace(logs.String()), "\n")[0]), &row); err != nil {
 		t.Fatal(err)
 	}
 	if row["errorCode"] != "invalid_transition" || row["httpStatus"] != float64(422) || row["processID"] != float64(81) || row["tracePresent"] != true {

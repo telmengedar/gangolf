@@ -412,7 +412,7 @@ func TestEventRunSilentAndFailedOutcomesDoNotOfferPrivateReview(t *testing.T) {
 			default:
 			}
 			want := int64(0)
-			if mode == "post failed" {
+			if mode == "post failed" || mode == "run failed" {
 				want = 1
 			}
 			if f.posts.Load() != want || f.history.Load() != 1 {

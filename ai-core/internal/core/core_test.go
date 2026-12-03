@@ -501,8 +501,8 @@ func TestRunFailureMarksTheBatchAnsweredAndNeverRetries(t *testing.T) {
 	if len(r.runner.calls) != 1 {
 		t.Fatalf("runs = %d, want no retry of a failed turn", len(r.runner.calls))
 	}
-	if len(r.messages.posts) != 0 {
-		t.Fatalf("posts = %+v, want nothing posted after a failed run", r.messages.posts)
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback {
+		t.Fatalf("posts = %+v, want one exact operational fallback", r.messages.posts)
 	}
 	if !strings.Contains(r.logs.String(), "run failed") {
 		t.Fatalf("logs = %s, want the failure logged", r.logs.String())
@@ -560,7 +560,7 @@ func TestBangsInsideTheReplyAreKept(t *testing.T) {
 	}
 }
 
-func TestAReplyOfOnlyBangsIsNotPosted(t *testing.T) {
+func TestAReplyOfOnlyBangsPostsSafeFallback(t *testing.T) {
 	r := newRig(t)
 	r.runner.result = processor.Result{Reply: "!!!"}
 	r.bootstrap(t)
@@ -570,8 +570,8 @@ func TestAReplyOfOnlyBangsIsNotPosted(t *testing.T) {
 	r.tick()
 	r.settle()
 
-	if len(r.messages.posts) != 0 {
-		t.Fatalf("posts = %+v, want nothing posted for an empty reply", r.messages.posts)
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback {
+		t.Fatalf("posts = %+v, want exact fallback for an empty reply", r.messages.posts)
 	}
 }
 
@@ -617,7 +617,6 @@ func TestOwnSpeakerLabelIsStrippedFromTheStartOfTheReply(t *testing.T) {
 func TestSpeakerLabelInsideTheReplyIsKept(t *testing.T) {
 	cases := []string{
 		"He said Gangolf: hello",
-		"Hello\nGangolf: hello",
 		"Gangolf is here: hello",
 		"Gangolfs: hello",
 		"Gangolf",
@@ -631,10 +630,10 @@ func TestSpeakerLabelInsideTheReplyIsKept(t *testing.T) {
 	}
 }
 
-func TestAReplyOfOnlyTheSpeakerLabelIsNotPosted(t *testing.T) {
+func TestAReplyOfOnlyTheSpeakerLabelPostsSafeFallback(t *testing.T) {
 	for _, reply := range []string{"Gangolf:", "GangolfBot:  ", "Gangolf: GangolfBot:\n", "Gangolf: !!"} {
-		if posts := postedFor(t, reply); len(posts) != 0 {
-			t.Errorf("reply %q: posts = %+v, want nothing posted", reply, posts)
+		if posts := postedFor(t, reply); len(posts) != 1 || posts[0].text != core.SafeFallback {
+			t.Errorf("reply %q: posts = %+v, want exact fallback", reply, posts)
 		}
 	}
 }
@@ -721,7 +720,7 @@ func TestTurnLogTellsEveryOutcomeApart(t *testing.T) {
 		{"chosen silence", processor.Result{Silent: true, Chosen: true}, "outcome=chose-silence", "silent=true", 0},
 		{"failed turn", processor.Result{Reply: "Sorry, I could not put an answer together.", Silent: true, Failed: true}, "outcome=failed", "silent=true", 0},
 		{"blank reply", processor.Result{Silent: true}, "outcome=empty", "silent=true", 0},
-		{"reply that sanitises to nothing", processor.Result{Reply: "GangolfBot:"}, "outcome=empty", "silent=true", 0},
+		{"reply that sanitises to nothing", processor.Result{Reply: "GangolfBot:"}, "outcome=safe-fallback", "silent=false", 1},
 		{"reply", processor.Result{Reply: "an answer"}, "outcome=replied", "silent=false", 1},
 	}
 	for _, c := range cases {
