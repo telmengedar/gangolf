@@ -193,6 +193,7 @@
         "version": 2,
         "key": "create_insight",
         "kind": "judgement",
+        "thinking": true,
         "context": [
           {
             "key": "latest",

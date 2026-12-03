@@ -47,6 +47,47 @@ func readGraph(t *testing.T) blueprint {
 	return b
 }
 
+func TestWorkflowThinking_ReasoningOnlyAndCompositionExplicitlyOff(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		graph  blueprint
+		policy map[string]bool
+	}{
+		{"chat", readGraph(t), map[string]bool{"assess_situation": true, "compose_response": false}},
+		{"thought", readThoughtGraph(t), map[string]bool{"create_insight": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remaining := len(tc.policy)
+			for _, node := range tc.graph.Nodes {
+				if node.Type == "process-prompt-template" {
+					continue
+				}
+				var valueBody any
+				if err := json.Unmarshal(node.Body, &valueBody); err != nil {
+					t.Fatal(err)
+				}
+				body, object := valueBody.(map[string]any)
+				if !object {
+					continue
+				}
+				value, present := body["thinking"]
+				want, selected := tc.policy[node.Symbol]
+				if selected {
+					remaining--
+					if node.Type != "process-step" || body["kind"] != "judgement" || !present || value != want {
+						t.Fatalf("%s: thinking=%v present=%t; want judgement bool %t", node.Symbol, value, present, want)
+					}
+				} else if present {
+					t.Fatalf("%s: thinking must remain omitted", node.Symbol)
+				}
+			}
+			if remaining != 0 {
+				t.Fatalf("missing %d selected reasoning/composition stages", remaining)
+			}
+		})
+	}
+}
+
 func TestBlueprint_StaticTaskAndSelectedHistory_PreservesAuthorityBoundary(t *testing.T) {
 	b := readGraph(t)
 	judgements := 0
