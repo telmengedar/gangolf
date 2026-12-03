@@ -127,7 +127,8 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	}
 	took := c.now().Sub(started)
 	if err != nil {
-		c.log.Error("run failed", "channel", key.Channel, "pending", batch.Pending, "dropped", batch.Dropped, "error", err.Error())
+		fields := []any{"channel", key.Channel, "pending", batch.Pending, "dropped", batch.Dropped, "error", err.Error()}
+		c.log.Error("run failed", append(fields, processFailureFields(err)...)...)
 		return true
 	}
 	text := sanitize(result.Reply, c.labels)
@@ -143,7 +144,8 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		retry, retryErr := c.runner.Run(ctx, retryInput, batch.History)
 		took += c.now().Sub(retryStarted)
 		if retryErr != nil {
-			c.log.Error("repeat re-ask failed", "service", key.Service, "channel", key.Channel, "error", retryErr.Error())
+			fields := []any{"service", key.Service, "channel", key.Channel, "error", retryErr.Error()}
+			c.log.Error("repeat re-ask failed", append(fields, processFailureFields(retryErr)...)...)
 			c.logTurn(key, batch, took, 0, true, "repeat-reask-failed")
 			return true
 		}
