@@ -186,3 +186,62 @@ func TestTurn_AcceptedPostCancellation_RetainsReply(t *testing.T) {
 		})
 	}
 }
+
+func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testing.T) {
+	requests := []map[string]any{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		requests = append(requests, req.Arguments)
+		reply := "previous reply"
+		if len(requests) > 1 {
+			reply = "fresh supported answer"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"process": map[string]any{"id": 81, "name": "fixture", "hash": strings.Repeat("a", 64)}, "status": "completed", "output": map[string]any{"reply": reply, "silent": false}})
+	}))
+	defer server.Close()
+	sink := &processSink{}
+	now := time.Now()
+	key := window.Key{Service: "Twitch", Channel: "101"}
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c.windows.Ingest([]window.Line{
+		{ID: "1", Key: key, Speaker: "Ada", Text: "previous failure question", Time: now.Add(-time.Minute)},
+		{ID: "2", Key: key, Own: true, Speaker: "GangolfBot", Text: SafeFallback, Time: now.Add(-50 * time.Second)},
+		{ID: "3", Key: key, Speaker: "Bea", Text: "previous ordinary question", Time: now.Add(-40 * time.Second)},
+		{ID: "4", Key: key, Own: true, Speaker: "GangolfBot", Text: "previous reply", Time: now.Add(-30 * time.Second)},
+	}, now)
+	c.windows.MarkAllAnswered()
+	c.windows.Ingest([]window.Line{{ID: "5", Key: key, Speaker: "Ada", Text: "Gangolf, answer this question", Time: now}}, now)
+	if !c.turn(context.Background(), key) || len(requests) != 2 || len(sink.posts) != 1 || sink.posts[0] != "fresh supported answer" {
+		t.Fatal("normal/reask workflow not exercised")
+	}
+	for i, args := range requests {
+		history := args["history"].([]any)
+		if len(history) != 2 {
+			t.Fatalf("request %d lost prior user exchanges", i)
+		}
+		first := history[0].(map[string]any)
+		second := history[1].(map[string]any)
+		if first["input"] != "Ada: previous failure question" {
+			t.Fatal("failure question lost")
+		}
+		if _, present := first["reply"]; present {
+			t.Fatal("operational notice reached model history")
+		}
+		if second["reply"].(map[string]any)["text"] != "previous reply" {
+			t.Fatal("ordinary assistant reply lost")
+		}
+	}
+	if !strings.Contains(requests[1]["message"].(string), "was not sent") {
+		t.Fatal("repeat input not exercised")
+	}
+	c.windows.Ingest([]window.Line{{ID: "6", Key: key, Speaker: "Ada", Text: "follow up", Time: now.Add(time.Second)}}, now.Add(time.Second))
+	original := c.windows.Take(key).History
+	if len(original) != 3 || original[0].Reply != SafeFallback || original[2].Reply != "fresh supported answer" {
+		t.Fatal("model projection changed actual submitted history")
+	}
+}
