@@ -15,14 +15,7 @@ func (g *graph) validateInboundSource(ctx context.Context, n node, m messageCont
 		return errCorrupt
 	}
 	configID, _ := resourceID(m.Source.ConfigID)
-	rows, err := g.queryResourceItem(ctx, twitchConfigType, "", owner, g.configurationGroup(), configID)
-	if err != nil {
-		return err
-	}
-	if len(rows) != 1 {
-		return errCorrupt
-	}
-	p, err := g.validateTwitchProfile(ctx, rows[0], owner)
+	p, err := g.validatedTwitchProfile(ctx, configID, owner)
 	if err != nil {
 		return err
 	}

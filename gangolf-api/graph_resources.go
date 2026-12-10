@@ -210,6 +210,16 @@ func (g *graph) queryResourceNodes(ctx context.Context, kind, name string, owner
 }
 
 func (g *graph) queryResourceItem(ctx context.Context, kind, name string, owner, group, id int64) ([]node, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := g.referenceKey("query", kind, name, owner, group, id)
+	memo := g.referenceMemo(ctx)
+	if memo != nil {
+		if nodes, ok := memo.nodes[key]; ok {
+			return nodes, nil
+		}
+	}
 	result := make([]node, 0)
 	offset, total := 0, -1
 	var last int64
@@ -256,6 +266,16 @@ func (g *graph) queryResourceItem(ctx context.Context, kind, name string, owner,
 			return nil, errCorrupt
 		}
 		if next == total {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			size := 24
+			for _, n := range result {
+				size += referenceNodeBytes(n)
+			}
+			if memo != nil && memo.admit(key, size) {
+				memo.nodes[key] = result
+			}
 			return result, nil
 		}
 		offset = next
@@ -408,9 +428,19 @@ func identityValue(n node, kind, service, key string) (identityContent, error) {
 }
 
 func (g *graph) readEntity(ctx context.Context, id int64, kind string, owner int64) (node, error) {
+	if err := ctx.Err(); err != nil {
+		return node{}, err
+	}
 	group, ok := g.groupID(kind)
 	if !ok {
 		return node{}, errCorrupt
+	}
+	key := g.referenceKey("entity", kind, "", owner, group, id)
+	memo := g.referenceMemo(ctx)
+	if memo != nil {
+		if n, ok := memo.entities[key]; ok {
+			return n, nil
+		}
 	}
 	q := url.Values{"id": {strconv.FormatInt(id, 10)}, "rootNodeId": {strconv.FormatInt(g.root, 10)}, "linkedto": {strconv.FormatInt(group, 10)}, "type": {kind}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType,linkDetails"}, "count": {"2"}}
 	if kind == "channel" {
@@ -436,6 +466,12 @@ func (g *graph) readEntity(ctx context.Context, id int64, kind string, owner int
 		if err := g.validateConfigIncoming(ctx, n, owner); err != nil {
 			return node{}, err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return node{}, err
+	}
+	if memo != nil && memo.admit(key, referenceNodeBytes(n)) {
+		memo.entities[key] = n
 	}
 	return n, nil
 }
@@ -572,6 +608,9 @@ func (g *graph) messagesV3(ctx context.Context, owner int64) (map[int64]messageC
 	}
 	result := make(map[int64]messageContent)
 	for _, n := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if n.Name != "message" && !validInboundName(n.Name) && !validOutboundName(n.Name) {
 			return nil, errCorrupt
 		}

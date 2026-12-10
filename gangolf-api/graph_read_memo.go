@@ -8,9 +8,10 @@ const graphReadMemoBytes = 8 << 20
 var graphReadMemoKey = &struct{ name string }{"graphReadMemo"}
 
 type graphReadMemo struct {
-	graph     *graph
-	responses map[string][]byte
-	bytes     int
+	graph      *graph
+	responses  map[string][]byte
+	bytes      int
+	references *graphReferenceMemo
 }
 
 func (m *graphReadMemo) retain(key string, data []byte) {
