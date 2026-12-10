@@ -97,6 +97,9 @@ func (g *graph) request(ctx context.Context, method, path string, query url.Valu
 		memo, _ = ctx.Value(graphReadMemoKey).(*graphReadMemo)
 		if memo != nil && memo.graph == g {
 			if data, ok := memo.responses[u.String()]; ok {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				return bytes.Clone(data), nil
 			}
 		}

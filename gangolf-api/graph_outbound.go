@@ -14,14 +14,7 @@ func (g *graph) validateOutbound(ctx context.Context, n node, m messageContent, 
 	if !ok || !validOutboundContent(n.Name, m) || n.SkipEmbedding == nil || !*n.SkipEmbedding {
 		return errCorrupt
 	}
-	rows, err := g.queryResourceItem(ctx, twitchConfigType, "", owner, g.configurationGroup(), mustResourceID(m.Delivery.ConfigID))
-	if err != nil {
-		return err
-	}
-	if len(rows) != 1 {
-		return errCorrupt
-	}
-	p, err := g.validateTwitchProfile(ctx, rows[0], owner)
+	p, err := g.validatedTwitchProfile(ctx, mustResourceID(m.Delivery.ConfigID), owner)
 	if err != nil {
 		return err
 	}
