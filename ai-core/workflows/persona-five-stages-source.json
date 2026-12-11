@@ -1,0 +1,258 @@
+{
+  "artifact": {
+    "state": "source-only",
+    "sourceIdsMustNotBeOverwritten": true,
+    "designNode": 41464
+  },
+  "roots": {
+    "151111": {
+      "id": 151111,
+      "type": "process",
+      "name": "Gangolf37919 ordinary chat optional memory direct reply",
+      "contentType": "application/json; charset=utf-8",
+      "content": "{\"version\":2,\"entry\":151121,\"inputs\":{\"history\":{\"type\":\"array\"},\"message\":{\"type\":\"string\"},\"persona\":{\"type\":\"nodeRef\",\"nodeType\":\"gangolf-chat-policy\"}},\"outputs\":{\"reply\":{\"type\":\"string\"},\"silent\":{\"type\":\"boolean\"}},\"members\":[{\"id\":151112,\"sha256\":\"40dc4f5e9c4123f483eb829dd84fe3665f0fc13463168047b43d45d306528447\"},{\"id\":151113,\"sha256\":\"c6e6af0af57dac38dba2a7ce699c813de1ee5304e50037301edcb79fdeb4e8d7\"},{\"id\":151114,\"sha256\":\"deca0b9d7bbf4d8cc5a8e6bd24a108ad2b81aa27bc51ce19ce1af15a8bcf4cc9\"},{\"id\":151115,\"sha256\":\"3acea3db5a59f6db5ff273e14736748c2c3ab792d5e626558ed4f3caaf5d32d8\"},{\"id\":151116,\"sha256\":\"a07a10f614d27ea7de1299d6ee14951a64db8f706dff271af2fce5edf6ef4936\"},{\"id\":151117,\"sha256\":\"12ef38962b328253478d3c3f514e83659f650b34ac9b11c49f617c8838438b71\"},{\"id\":151118,\"sha256\":\"71e357acc2465ffcbe02ea8a69cb026b5e655e1aead2ee707f41705bd8db3589\"},{\"id\":151119,\"sha256\":\"c1c826b7039969163f56d6004b654e594ff656698760e15ffa7322a39407fee5\"},{\"id\":151120,\"sha256\":\"8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3\"},{\"id\":151121,\"sha256\":\"07d49403ec7812af09ee3c7a098107a9bd4b4919cd00de7fd3a413dbd50952ec\"},{\"id\":151122,\"sha256\":\"c01c9a06569b60ce0fd509d4be46e01b27c399d1c57b43880754f513d1674d0f\"},{\"id\":151123,\"sha256\":\"e2eb5f39bbac65c27330315ed7459de1b234452d6eb0c3dce41cadb25f3b0496\"},{\"id\":151124,\"sha256\":\"4a8eb598cfa867ced5f87dd3bd2c52b12d9154f2dd82506e08c724f59c9db8c6\"},{\"id\":151125,\"sha256\":\"44527b726cf37b821b865d53950041f72d8407219f4b3a2fe49a16534f226d42\"},{\"id\":151126,\"sha256\":\"f9e5b0b6f20014ad66ab40c9485c4509b05f20bfb678a663175f1281bb3c7a23\"},{\"id\":151127,\"sha256\":\"83545f730bd742f25ba28706a5e9d4cd44958b8b44bfb4b547bfbcf17a9d4754\"},{\"id\":151128,\"sha256\":\"5d4c57f7835fcea9708fbb938ca443a2faa682a51dfcfcb933130f54b77baf54\"}],\"transitionsSha256\":\"7f5351b0ee46a1bd560684fabd7e592a243fbdd0344bdbe4e242c41885630882\"}",
+      "sha256": "607cc98a893227ca4022326879361eecce0623255ffc3ae282cc444cbe766934"
+    },
+    "149466": {
+      "id": 149466,
+      "type": "process",
+      "name": "Gangolf grounded thoughts v2",
+      "contentType": "application/json; charset=utf-8",
+      "content": "{\"version\":2,\"entry\":149473,\"inputs\":{\"assistantReply\":{\"type\":\"string\"},\"history\":{\"type\":\"array\"},\"latest\":{\"type\":\"array\"}},\"outputs\":{\"thought\":{\"type\":\"object\"}},\"members\":[{\"id\":149467,\"sha256\":\"6e6a96f55f719ddc1b2ccf9569abd9460baa859f5bda745bd70f3f7f43bdda1b\"},{\"id\":149468,\"sha256\":\"e9cd0bbea666de19f67f2ea9aaf486f93215e39e333f33b71b11e75a9f996b9b\"},{\"id\":149469,\"sha256\":\"a7e48768f4a1c7bbdbc38891c7eef547f6ba2e30d4368f678d1dd74bb2fdbe2a\"},{\"id\":149470,\"sha256\":\"44d21c30fd526371707177da761c7dafc9b9351db90040c290d26194517701ac\"},{\"id\":149471,\"sha256\":\"ec7277609ee5ebc1eeac76b17f3658cf7e3068ab275c1a0ed8a0131565f22cf1\"},{\"id\":149472,\"sha256\":\"b20e5db264e4f4f9dab44b9c9cc5e7b094acdf75b0a61f242e814163b8be5f81\"},{\"id\":149473,\"sha256\":\"31439940049e81e8b583b2be3f4cf6892ebeb1ac9a5ea3963328691e764d9dec\"},{\"id\":149474,\"sha256\":\"136852f9d2a3da0aebb2d5fa414f31aa5402809fc8db4ecb108b382552ddd7db\"},{\"id\":149475,\"sha256\":\"789a6d5d3cf3251732eb871613528e30863ca08c68c4a1ab58323806b2afce5a\"},{\"id\":149476,\"sha256\":\"2d3c641950e59c3faae5b6c3d44e8b9c969622803c4fad898cd0116a4ad44766\"},{\"id\":149477,\"sha256\":\"e8ee042427b5cc5790c5659ba1ac9842c20f359629970633d7529d86dad4e38d\"},{\"id\":149478,\"sha256\":\"6f77dd41bb0d18cd8fe565280a870aed731dcd4129ccb6773123ca3777c1831f\"},{\"id\":149479,\"sha256\":\"e715f8fdcda3bcc76d453ac069bf3535a3065010915904c7cf8cba4b673a9828\"},{\"id\":149480,\"sha256\":\"0154f0070fdea60bd34164b7fdd39cdc9bbc2480b48e72de539e27a36e042ebf\"},{\"id\":149481,\"sha256\":\"682d04c994a519651c926523ee8ab4b10ef19f7488332acb2f8bb489723eafcc\"}],\"transitionsSha256\":\"5a9a69df8d967cdeb11ca516ff9563e769d37d44276b1283f62b71cf36beb15b\"}",
+      "sha256": "fd28916717b392ed4fad2a9923601f84396090b0ed8dbb81d137648b5d64e9c7"
+    }
+  },
+  "members": {
+    "151112": {
+      "id": 151112,
+      "type": "process-tool",
+      "name": "trial37462-n148927",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "40dc4f5e9c4123f483eb829dd84fe3665f0fc13463168047b43d45d306528447"
+    },
+    "151113": {
+      "id": 151113,
+      "type": "process-tool",
+      "name": "trial37462-n148928",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "c6e6af0af57dac38dba2a7ce699c813de1ee5304e50037301edcb79fdeb4e8d7"
+    },
+    "151114": {
+      "id": 151114,
+      "type": "process-prompt-template",
+      "name": "trial37462-n148929",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "deca0b9d7bbf4d8cc5a8e6bd24a108ad2b81aa27bc51ce19ce1af15a8bcf4cc9"
+    },
+    "151115": {
+      "id": 151115,
+      "type": "process-prompt-template",
+      "name": "trial37462-n148930",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "3acea3db5a59f6db5ff273e14736748c2c3ab792d5e626558ed4f3caaf5d32d8"
+    },
+    "151116": {
+      "id": 151116,
+      "type": "process-step",
+      "name": "trial37462-n148931",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "a07a10f614d27ea7de1299d6ee14951a64db8f706dff271af2fce5edf6ef4936"
+    },
+    "151117": {
+      "id": 151117,
+      "type": "process-step",
+      "name": "trial37462-n148932",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "12ef38962b328253478d3c3f514e83659f650b34ac9b11c49f617c8838438b71"
+    },
+    "151118": {
+      "id": 151118,
+      "type": "process-step",
+      "name": "trial37462-n148933",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "71e357acc2465ffcbe02ea8a69cb026b5e655e1aead2ee707f41705bd8db3589"
+    },
+    "151119": {
+      "id": 151119,
+      "type": "process-step",
+      "name": "trial37462-n148934",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "c1c826b7039969163f56d6004b654e594ff656698760e15ffa7322a39407fee5"
+    },
+    "151120": {
+      "id": 151120,
+      "type": "process-step",
+      "name": "trial37462-n148938",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3"
+    },
+    "151121": {
+      "id": 151121,
+      "type": "process-step",
+      "name": "trial37462-n148942",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "07d49403ec7812af09ee3c7a098107a9bd4b4919cd00de7fd3a413dbd50952ec"
+    },
+    "151122": {
+      "id": 151122,
+      "type": "process-step",
+      "name": "trial37462-n148943",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "c01c9a06569b60ce0fd509d4be46e01b27c399d1c57b43880754f513d1674d0f"
+    },
+    "151123": {
+      "id": 151123,
+      "type": "process-step",
+      "name": "trial37462-n148944",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "e2eb5f39bbac65c27330315ed7459de1b234452d6eb0c3dce41cadb25f3b0496"
+    },
+    "151124": {
+      "id": 151124,
+      "type": "process-step",
+      "name": "trial37462-n148945",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "4a8eb598cfa867ced5f87dd3bd2c52b12d9154f2dd82506e08c724f59c9db8c6"
+    },
+    "151125": {
+      "id": 151125,
+      "type": "process-prompt-template",
+      "name": "trial37462-n148946",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "44527b726cf37b821b865d53950041f72d8407219f4b3a2fe49a16534f226d42"
+    },
+    "151126": {
+      "id": 151126,
+      "type": "process-prompt-template",
+      "name": "trial37462-n148947",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "f9e5b0b6f20014ad66ab40c9485c4509b05f20bfb678a663175f1281bb3c7a23"
+    },
+    "151127": {
+      "id": 151127,
+      "type": "process-step",
+      "name": "fallback_participation_control37713",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "83545f730bd742f25ba28706a5e9d4cd44958b8b44bfb4b547bfbcf17a9d4754"
+    },
+    "151128": {
+      "id": 151128,
+      "type": "process-tool",
+      "name": "post-recall-assess_next_turn",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "5d4c57f7835fcea9708fbb938ca443a2faa682a51dfcfcb933130f54b77baf54"
+    },
+    "149467": {
+      "id": 149467,
+      "type": "gangolf-thought-namespace",
+      "name": "thought_namespace",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "6e6a96f55f719ddc1b2ccf9569abd9460baa859f5bda745bd70f3f7f43bdda1b"
+    },
+    "149468": {
+      "id": 149468,
+      "type": "gangolf-thought-owner",
+      "name": "thought_owner",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "e9cd0bbea666de19f67f2ea9aaf486f93215e39e333f33b71b11e75a9f996b9b"
+    },
+    "149469": {
+      "id": 149469,
+      "type": "process-prompt-template",
+      "name": "query_template",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "a7e48768f4a1c7bbdbc38891c7eef547f6ba2e30d4368f678d1dd74bb2fdbe2a"
+    },
+    "149470": {
+      "id": 149470,
+      "type": "process-prompt-template",
+      "name": "insight_template",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "44d21c30fd526371707177da761c7dafc9b9351db90040c290d26194517701ac"
+    },
+    "149471": {
+      "id": 149471,
+      "type": "process-tool",
+      "name": "recall",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "ec7277609ee5ebc1eeac76b17f3658cf7e3068ab275c1a0ed8a0131565f22cf1"
+    },
+    "149472": {
+      "id": 149472,
+      "type": "process-tool",
+      "name": "memorize",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "b20e5db264e4f4f9dab44b9c9cc5e7b094acdf75b0a61f242e814163b8be5f81"
+    },
+    "149473": {
+      "id": 149473,
+      "type": "process-step",
+      "name": "prepare_insight_query",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "31439940049e81e8b583b2be3f4cf6892ebeb1ac9a5ea3963328691e764d9dec"
+    },
+    "149474": {
+      "id": 149474,
+      "type": "process-step",
+      "name": "recall_thoughts",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "136852f9d2a3da0aebb2d5fa414f31aa5402809fc8db4ecb108b382552ddd7db"
+    },
+    "149475": {
+      "id": 149475,
+      "type": "process-step",
+      "name": "create_insight",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "789a6d5d3cf3251732eb871613528e30863ca08c68c4a1ab58323806b2afce5a"
+    },
+    "149476": {
+      "id": 149476,
+      "type": "process-step",
+      "name": "persist_insight",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "2d3c641950e59c3faae5b6c3d44e8b9c969622803c4fad898cd0116a4ad44766"
+    },
+    "149477": {
+      "id": 149477,
+      "type": "process-step",
+      "name": "return_abstained",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "e8ee042427b5cc5790c5659ba1ac9842c20f359629970633d7529d86dad4e38d"
+    },
+    "149478": {
+      "id": 149478,
+      "type": "process-step",
+      "name": "return_stored",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "6f77dd41bb0d18cd8fe565280a870aed731dcd4129ccb6773123ca3777c1831f"
+    },
+    "149479": {
+      "id": 149479,
+      "type": "process-prompt-template",
+      "name": "guard_template",
+      "contentType": "text/markdown; charset=utf-8",
+      "sha256": "e715f8fdcda3bcc76d453ac069bf3535a3065010915904c7cf8cba4b673a9828"
+    },
+    "149480": {
+      "id": 149480,
+      "type": "process-step",
+      "name": "check_insight",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "0154f0070fdea60bd34164b7fdd39cdc9bbc2480b48e72de539e27a36e042ebf"
+    },
+    "149481": {
+      "id": 149481,
+      "type": "process-step",
+      "name": "return_unsupported",
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "682d04c994a519651c926523ee8ab4b10ef19f7488332acb2f8bb489723eafcc"
+    }
+  },
+  "externalNodes": [
+    {
+      "id": 148925,
+      "bytes": 1461,
+      "sha256": "8485a1e02add66c70d814981da4081458216f3621d2e6fb869022194a8e984d9"
+    }
+  ]
+}
