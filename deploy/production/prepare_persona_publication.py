@@ -45,6 +45,18 @@ def allocation_ids(candidate):
     }
 
 
+def allocation_receipt(raw, expected):
+    """Reject duplicate properties and noncanonical source keys before ID conversion."""
+    def unique_object(pairs):
+        require(len({key for key, _ in pairs}) == len(pairs), "duplicate allocation receipt key")
+        return dict(pairs)
+
+    receipt = json.loads(raw, object_pairs_hook=unique_object)
+    require(isinstance(receipt, dict) and set(receipt) == {str(key) for key in expected},
+            "allocation receipt must contain exactly the canonical 25 source ID keys")
+    return {int(key): value for key, value in receipt.items()}
+
+
 def remap_step(content, mapping):
     """Remap native node-reference fields without replacing literal numbers or strings."""
     step = json.loads(content)
@@ -141,7 +153,7 @@ def main():
     if args.fake_ids:
         mapping = {old: 900000001 + index for index, old in enumerate(sorted(allocation_ids(candidate)))}
     else:
-        mapping = {int(key): value for key, value in json.loads(args.allocation_map.read_text()).items()}
+        mapping = allocation_receipt(args.allocation_map.read_text(), allocation_ids(candidate))
     result = prepare(candidate, mapping, args.fake_ids)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(result, output, ensure_ascii=False, indent=2)

@@ -50,6 +50,8 @@ class PublicationPreparationTests(unittest.TestCase):
             after["transitionsSha256"] = before["transitionsSha256"]
             self.assertEqual(after, before)
         for after, before in zip(result["links"], self.candidate["links"]):
+            self.assertEqual(after["sourceId"], self.mapping.get(before["sourceId"], before["sourceId"]))
+            self.assertEqual(after["targetId"], self.mapping.get(before["targetId"], before["targetId"]))
             restored = dict(after, sourceId=inverse.get(after["sourceId"], after["sourceId"]), targetId=inverse.get(after["targetId"], after["targetId"]))
             self.assertEqual(restored, before)
         self.assertEqual(self.candidate, original)
@@ -58,6 +60,9 @@ class PublicationPreparationTests(unittest.TestCase):
         """Stale source hashes or missing reference edges must not survive remapping."""
         result = tool.prepare(self.candidate, self.mapping, True)
         nodes = {node["id"]: node for node in result["memberWrites"] + result["borrowedMembers"]}
+        for edge in result["links"]:
+            self.assertIn(edge["sourceId"], nodes)
+            self.assertIn(edge["targetId"], nodes)
         for root in result["rootWritesLast"]:
             definition = json.loads(root["content"])
             ids = {row["id"] for row in definition["members"]}
@@ -93,6 +98,30 @@ class PublicationPreparationTests(unittest.TestCase):
         result = tool.prepare(self.candidate, self.mapping, False)
         self.assertEqual(result["state"], "offline-allocated-ids-unqualified")
         self.assertIn("native-load-and-context-render", result["requiredGates"])
+
+    def test_cli_rejects_duplicate_and_aliased_receipt_keys_before_output(self):
+        """Keep every allocation visible instead of silently collapsing JSON keys."""
+        canonical = json.dumps({str(key): value for key, value in self.mapping.items()})
+        malformed = [canonical[:-1] + ',"149466":910000001}',
+                     canonical[:-1] + ',"0149466":910000001}']
+        replacement = json.loads(canonical)
+        replacement["0149466"] = replacement.pop("149466")
+        malformed.append(json.dumps(replacement))
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = Path(directory) / "receipt.json"
+            output = Path(directory) / "manifest.json"
+            for raw in malformed:
+                receipt.write_text(raw)
+                with self.subTest(raw=raw), patch("sys.argv", ["prepare", "--allocation-map", str(receipt), "--output", str(output)]), contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(ValueError):
+                        tool.main()
+                    self.assertFalse(output.exists())
+                if output.exists():
+                    output.unlink()
+            receipt.write_text(canonical)
+            with patch("sys.argv", ["prepare", "--allocation-map", str(receipt), "--output", str(output)]), contextlib.redirect_stdout(io.StringIO()):
+                tool.main()
+            self.assertEqual(json.loads(output.read_text())["allocationMap"], json.loads(canonical))
 
     def test_cli_rejects_candidate_drift_and_preserves_existing_output(self):
         """Never prepare from unreviewed bytes or overwrite a prior allocation artifact."""
