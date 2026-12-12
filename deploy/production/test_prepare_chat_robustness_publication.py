@@ -325,6 +325,83 @@ class Attempt2PublicationTests(unittest.TestCase):
         bad[min(self.owned)] = 2**63 - 1
         pub.prepare(self.candidate, self.source, bad)
 
+    def test_retained_family_raw_receipts_rejected_before_output(self):
+        previous = pub.strict_json(pub.DEFAULT_CANDIDATE.with_name('chat-robustness-attempt1-source.json').read_bytes())
+        previous_view = pub.source_view(previous)
+        current_view = pub.source_view(self.source)
+        retained = {row['id'] for row in previous_view['members'] + previous_view['roots']}
+        retained |= {row['id'] for row in previous_view['thoughtBaseline']['memberPins']}
+        retained |= {row['id'] for row in current_view['members'] + current_view['roots']}
+        retained |= pub.EXTERNAL | {153055, 152812, 152800}
+        missing_before_fix = {149471, 149472, 152801, 152802, 152809, *range(153056, 153064),
+                              151125, *range(153065, 153075)}
+        self.assertEqual(24, len(missing_before_fix))
+        self.assertTrue(missing_before_fix <= retained)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = directory / 'receipt.json'
+            for attempt, candidate_path, owned in ((1, pub.DEFAULT_CANDIDATE, pub.OWNED),
+                                                     (2, self.candidate_path, self.owned)):
+                for collision in sorted(retained):
+                    values = {key: 930000001 + index for index, key in enumerate(sorted(owned))}
+                    values[min(owned)] = collision
+                    receipt.write_text(json.dumps({str(key): value for key, value in values.items()}))
+                    output = directory / f'rejected-{attempt}-{collision}.json'
+                    run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(candidate_path),
+                                          '--allocation-map', str(receipt), '--output', str(output)], capture_output=True)
+                    with self.subTest(family=attempt, retained=collision):
+                        self.assertNotEqual(0, run.returncode)
+                        self.assertFalse(output.exists())
+
+    def test_retention_resources_missing_or_changed_fail_before_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            resources = directory / 'resources'
+            resources.mkdir()
+            for attempt in (1, 2):
+                name = f'chat-robustness-attempt{attempt}-source.json'
+                (resources / name).write_bytes((pub.DEFAULT_CANDIDATE.parent / name).read_bytes())
+            for attempt in (1, 2):
+                resource = resources / f'chat-robustness-attempt{attempt}-source.json'
+                original = resource.read_bytes()
+                for failure in ('missing', 'changed'):
+                    if failure == 'missing':
+                        resource.unlink()
+                    else:
+                        resource.write_bytes(original + b' ')
+                    output = directory / f'{attempt}-{failure}.json'
+                    run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(self.candidate_path),
+                                          '--fake-ids', '--retention-directory', str(resources),
+                                          '--output', str(output)], capture_output=True)
+                    with self.subTest(resource=attempt, failure=failure):
+                        self.assertNotEqual(0, run.returncode)
+                        self.assertFalse(output.exists())
+                    resource.write_bytes(original)
+            output = directory / 'valid-resources.json'
+            run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(self.candidate_path),
+                                  '--fake-ids', '--retention-directory', str(resources), '--output', str(output)],
+                                 capture_output=True, text=True)
+            self.assertEqual(0, run.returncode, run.stderr)
+            self.assertEqual('04afcb5b68c46f3bdd1af3ea9b024848c567505e776cb5da912b532e8b4f44d0',
+                             pub.digest(output.read_text()))
+
+    def test_valid_nonlinear_int64_receipt_still_remaps_exactly(self):
+        values = {key: 880000001 + index * index * 17 for index, key in enumerate(sorted(self.owned))}
+        values[max(self.owned)] = 2**63 - 1
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = directory / 'receipt.json'
+            receipt.write_text(json.dumps({str(key): value for key, value in reversed(list(values.items()))}))
+            output = directory / 'nonlinear.json'
+            run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(self.candidate_path),
+                                  '--allocation-map', str(receipt), '--output', str(output)],
+                                 capture_output=True, text=True)
+            self.assertEqual(0, run.returncode, run.stderr)
+            actual = pub.strict_json(output.read_bytes())
+            self.assertEqual(values, {int(key): value for key, value in actual['allocationMap'].items()})
+            self.assertEqual(pub.prepare(self.candidate, self.source, values), actual)
+            pub.validate_manifest(self.candidate, self.source, actual)
+
     def test_family_and_payload_tamper_refusals(self):
         old_candidate = pub.strict_json(pub.DEFAULT_CANDIDATE.read_bytes())
         old_source = pub.strict_json(pub.DEFAULT_CANDIDATE.with_name('chat-robustness-attempt1-source.json').read_bytes())

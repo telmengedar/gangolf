@@ -117,26 +117,39 @@ def check_inputs(candidate, source):
     return originals, source
 
 
-def check_mapping(mapping, source, owned=OWNED, borrowed=BORROWED):
-    """Require a complete injective allocation disjoint from every retained identity."""
+def retained_ids(directory):
+    """Read both exact pinned public source files; refuse missing or changed resources."""
+    reserved = EXTERNAL | {ROOT, 152812, 152800, 153055}
+    for attempt, checksum in ((1, NORMALIZED_SOURCE_SHA256), (2, ATTEMPT2_NORMALIZED_SOURCE_SHA256)):
+        raw = (Path(directory) / f'chat-robustness-attempt{attempt}-source.json').read_bytes().decode('utf-8')
+        require(digest(raw) == checksum, 'retention source raw bytes changed')
+        source = source_view(strict_json(raw))
+        reserved |= {row['id'] for row in source['members'] + source['roots'] + source['externalNodes']}
+        if attempt == 1:
+            reserved |= {row['id'] for row in source['thoughtBaseline']['memberPins']}
+    return reserved
+
+
+def check_mapping(mapping, source, owned=OWNED, borrowed=BORROWED,
+                  retention_directory=DEFAULT_CANDIDATE.parent):
+    """Require injective disjoint IDs; retention_directory must contain both pinned sources."""
     require(set(mapping) == owned and all(type(key) is int for key in mapping),
             "allocation must cover exactly the integer owned keys")
     require(all(positive_id(value) for value in mapping.values()), "IDs must be positive int64 values")
-    reserved = owned | borrowed | EXTERNAL | {ROOT, 152812, 152800, 153055}
-    reserved |= {row['id'] for row in source.get('thoughtBaseline', {}).get('memberPins', [])}
+    reserved = owned | borrowed | retained_ids(retention_directory)
     reserved |= {row['id'] for row in source['members'] + source['roots']}
     require(len(set(mapping.values())) == len(owned) and not (set(mapping.values()) & reserved),
             "allocated IDs collide with each other or retained identities")
 
 
-def prepare(candidate, source, mapping, fake=False):
-    """Remap owned payloads and recompute all native pins, preserving semantic bytes."""
+def prepare(candidate, source, mapping, fake=False, retention_directory=DEFAULT_CANDIDATE.parent):
+    """Remap owned payloads; retention_directory must contain both pinned source files."""
     originals, source = check_inputs(candidate, source)
     attempt = family(candidate)
     owned = set(candidate['artifact']['ownedNodeIds'])
     borrowed = set(candidate['artifact']['borrowedMemberIds'])
     root_id = next(iter(candidate['roots'].values()))['id']
-    check_mapping(mapping, source, owned, borrowed)
+    check_mapping(mapping, source, owned, borrowed, retention_directory)
     envelope = copy.deepcopy(candidate)
     members = {}
     for key, original in candidate['members'].items():
@@ -202,13 +215,13 @@ def write_manifest(path, result):
         output.write(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
 
 
-def validate_manifest(candidate, source, result):
-    """Reject payload or custody drift against the complete deterministic remap."""
+def validate_manifest(candidate, source, result, retention_directory=DEFAULT_CANDIDATE.parent):
+    """Reject remap drift; retention_directory must contain both pinned source files."""
     family(candidate)
     mapping = receipt(encoded(result['allocationMap']), set(candidate['artifact']['ownedNodeIds']))
     require(result['state'] in {'offline-fake-ids', 'offline-allocated-ids-unqualified'},
             'manifest state changed')
-    expected = prepare(candidate, source, mapping, result['state'] == 'offline-fake-ids')
+    expected = prepare(candidate, source, mapping, result['state'] == 'offline-fake-ids', retention_directory)
     require(result == expected, 'manifest differs from exact candidate remap')
 
 
@@ -220,6 +233,8 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--fake-ids', action='store_true')
     mode.add_argument('--allocation-map', type=Path)
+    parser.add_argument('--retention-directory', type=Path, default=DEFAULT_CANDIDATE.parent,
+                        help='directory containing both pinned repository source fixtures')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     candidate_raw = args.candidate.read_bytes().decode('utf-8')
@@ -236,7 +251,7 @@ def main():
     candidate, source = strict_json(candidate_raw), strict_json(source_raw)
     mapping = ({old: 920000001 + index for index, old in enumerate(sorted(owned))}
                if args.fake_ids else receipt(args.allocation_map.read_text(encoding='utf-8'), owned))
-    result = prepare(candidate, source, mapping, args.fake_ids)
+    result = prepare(candidate, source, mapping, args.fake_ids, args.retention_directory)
     write_manifest(args.output, result)
     print(json.dumps({'ownedNodes': len(mapping), 'members': 23, 'edges': len(result['links']),
                       'sha256': digest(args.output.read_text(encoding='utf-8')),
