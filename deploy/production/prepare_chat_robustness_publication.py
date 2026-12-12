@@ -1,4 +1,4 @@
-"""Attempt1 publication tooling; design: DiVoid #42016."""
+"""Chat publication tooling; designs: DiVoid #42016 and #42109."""
 
 import argparse
 import copy
@@ -22,17 +22,30 @@ BORROWED = {151112, 151113, 151115, 151128, 152813, 152823}
 EXTERNAL = {148925, 149467, 149468}
 DEFAULT_CANDIDATE = Path(__file__).resolve().parents[2] / "ai-core/workflows/chat-robustness-attempt1-candidate.json"
 
+ATTEMPT2_CANDIDATE_SHA256 = "a284b7f7be197e54ca8dedaf26e2faf15ec5f3bf7ede2d2466624a8a6a8b178e"
+ATTEMPT2_CANDIDATE_JSON_SHA256 = "0c05205e7133c3454bcdfbbed7c403c0f6d75e672784e2f3193f53ff95ae1ead"
+ATTEMPT2_SOURCE_SHA256 = "05e99b55a511330ed7ea9732249492d3666633d93b9c651ecacefde228b40bdc"
+ATTEMPT2_NORMALIZED_SOURCE_SHA256 = "8f75cb57854e847996611b42014144e4ff6bbb2f56af0cf441f6be29f7b4ab6e"
+ATTEMPT2_SOURCE_JSON_SHA256 = "ba4c5c98e714269e7d5c1048f83ebcf41fa01b4758b8833dbf112d63145bed7f"
+
+
+def family(candidate):
+    """Return the admitted family number; reject every unpinned candidate."""
+    checksum = digest(encoded(candidate))
+    require(checksum in {CANDIDATE_JSON_SHA256, ATTEMPT2_CANDIDATE_JSON_SHA256}, "candidate changed")
+    return 1 if checksum == CANDIDATE_JSON_SHA256 else 2
+
 
 def positive_id(value):
     """Keep Python booleans and out-of-range integers out of native identities."""
     return type(value) is int and 0 < value <= 2**63 - 1
 
 
-def receipt(raw):
+def receipt(raw, owned=OWNED):
     """Reject duplicate properties and aliases before converting canonical keys."""
     value = strict_json(raw)
-    require(type(value) is dict and set(value) == {str(key) for key in OWNED},
-            "allocation receipt must contain exactly 17 canonical owned keys")
+    require(type(value) is dict and set(value) == {str(key) for key in owned},
+            "allocation receipt must contain exactly the canonical owned keys")
     return {int(key): item for key, item in value.items()}
 
 
@@ -43,35 +56,44 @@ def transition_hash(links):
 
 
 def source_view(source):
-    """Accept only the two exact owner-qualified representations of one source."""
+    """Return public row lists from a pinned raw or normalized source."""
     checksum = digest(encoded(source))
-    require(checksum in {SOURCE_JSON_SHA256, NORMALIZED_SOURCE_JSON_SHA256}, 'source snapshot changed')
-    if checksum == SOURCE_JSON_SHA256:
+    require(checksum in {SOURCE_JSON_SHA256, NORMALIZED_SOURCE_JSON_SHA256,
+                         ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256}, 'source snapshot changed')
+    if checksum in {SOURCE_JSON_SHA256, ATTEMPT2_SOURCE_SHA256}:
         return source
-    return {'roots': list(source['roots'].values()), 'members': list(source['members'].values()),
-            'externalNodes': source['externalNodes'],
-            'thoughtBaseline': source['artifact']['unchangedThought']}
+    result = {'roots': list(source['roots'].values()), 'members': list(source['members'].values()),
+              'externalNodes': source['externalNodes']}
+    if 'unchangedThought' in source['artifact']:
+        result['thoughtBaseline'] = source['artifact']['unchangedThought']
+    return result
 
 
 def check_inputs(candidate, source):
     """Bind allocation to the owner-authored candidate and qualified public source."""
-    require(digest(encoded(candidate)) == CANDIDATE_JSON_SHA256, "candidate changed")
+    attempt = family(candidate)
+    expected_sources = ({SOURCE_JSON_SHA256, NORMALIZED_SOURCE_JSON_SHA256} if attempt == 1 else
+                        {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256})
+    require(digest(encoded(source)) in expected_sources, "source does not match candidate family")
     source = source_view(source)
     artifact = candidate['artifact']
-    require(set(artifact['ownedNodeIds']) == OWNED and len(artifact['ownedNodeIds']) == 17,
-            "owned declaration changed")
-    require(set(artifact['borrowedMemberIds']) == BORROWED, "borrowed declaration changed")
-    require(set(candidate['roots']) == {str(ROOT)}, "chat root changed")
-    require(set(candidate['members']) == {str(key) for key in (OWNED - {ROOT}) | BORROWED},
+    owned, borrowed = set(artifact['ownedNodeIds']), set(artifact['borrowedMemberIds'])
+    root = next(iter(candidate['roots'].values()))['id']
+    require(len(owned) == (17 if attempt == 1 else 15) and
+            len(borrowed) == (6 if attempt == 1 else 8) and not owned & borrowed,
+            "ownership partition changed")
+    require(set(candidate['roots']) == {str(root)} and root in owned, "chat root changed")
+    require(set(candidate['members']) == {str(key) for key in (owned - {root}) | borrowed},
             "member identity union changed")
     require(candidate['externalNodes'] == source['externalNodes'] and
             {row['id'] for row in candidate['externalNodes']} == EXTERNAL and
             all('content' not in row for row in candidate['externalNodes']),
             "private external metadata changed")
     originals = {row['id']: row for row in source['members'] + source['roots']}
-    for key in BORROWED:
+    for key in borrowed:
         require(candidate['members'][str(key)] == originals[key], "borrowed definition changed")
-    require(artifact['unchangedThought'] == source['thoughtBaseline'], "thought baseline changed")
+    if attempt == 1:
+        require(artifact['unchangedThought'] == source['thoughtBaseline'], "thought baseline changed")
     for key, row in {**candidate['members'], **candidate['roots']}.items():
         require(str(row['id']) == key and positive_id(row['id']), "noncanonical node identity")
         require(row['ownerId'] == 3 and row['access'] == 'Read, Write', "node protection changed")
@@ -82,10 +104,11 @@ def check_inputs(candidate, source):
         require(type(edge['context']) is str and edge['linkType'] == 'Unidirectional',
                 "native edge representation changed")
         strict_json(edge['context'])
-        require(edge['sourceId'] in OWNED or edge['targetId'] in OWNED,
+        require(edge['sourceId'] in owned or edge['targetId'] in owned,
                 "borrowed edge write forbidden")
-    definition = strict_json(candidate['roots'][str(ROOT)]['content'])
-    hashes = {row['id']: row['sha256'] for row in list(candidate['members'].values()) + candidate['externalNodes']}
+    definition = strict_json(candidate['roots'][str(root)]['content'])
+    hashes = {row['id']: row.get('sha256', row.get('declaredMemberSha256'))
+              for row in list(candidate['members'].values()) + candidate['externalNodes']}
     require(len(definition['members']) == 23 and
             {item['id'] for item in definition['members']} == set(map(int, candidate['members'])) | {148925},
             "root member union changed")
@@ -94,28 +117,32 @@ def check_inputs(candidate, source):
     return originals, source
 
 
-def check_mapping(mapping, source):
+def check_mapping(mapping, source, owned=OWNED, borrowed=BORROWED):
     """Require a complete injective allocation disjoint from every retained identity."""
-    require(set(mapping) == OWNED and all(type(key) is int for key in mapping),
-            "allocation must cover exactly 17 integer owned keys")
+    require(set(mapping) == owned and all(type(key) is int for key in mapping),
+            "allocation must cover exactly the integer owned keys")
     require(all(positive_id(value) for value in mapping.values()), "IDs must be positive int64 values")
-    reserved = OWNED | BORROWED | EXTERNAL | {152812, 152800, 153055}
-    reserved |= {row['id'] for row in source['thoughtBaseline']['memberPins']}
+    reserved = owned | borrowed | EXTERNAL | {ROOT, 152812, 152800, 153055}
+    reserved |= {row['id'] for row in source.get('thoughtBaseline', {}).get('memberPins', [])}
     reserved |= {row['id'] for row in source['members'] + source['roots']}
-    require(len(set(mapping.values())) == 17 and not (set(mapping.values()) & reserved),
+    require(len(set(mapping.values())) == len(owned) and not (set(mapping.values()) & reserved),
             "allocated IDs collide with each other or retained identities")
 
 
 def prepare(candidate, source, mapping, fake=False):
     """Remap owned payloads and recompute all native pins, preserving semantic bytes."""
     originals, source = check_inputs(candidate, source)
-    check_mapping(mapping, source)
+    attempt = family(candidate)
+    owned = set(candidate['artifact']['ownedNodeIds'])
+    borrowed = set(candidate['artifact']['borrowedMemberIds'])
+    root_id = next(iter(candidate['roots'].values()))['id']
+    check_mapping(mapping, source, owned, borrowed)
     envelope = copy.deepcopy(candidate)
     members = {}
     for key, original in candidate['members'].items():
         old = int(key)
         row = copy.deepcopy(original)
-        if old in OWNED:
+        if old in owned:
             row['id'] = mapping[old]
             if row['type'] == 'process-step':
                 row['content'] = remap_step(row['content'], mapping)
@@ -125,9 +152,10 @@ def prepare(candidate, source, mapping, fake=False):
     for edge in links:
         for field in ('sourceId', 'targetId'):
             edge[field] = mapping.get(edge[field], edge[field])
-    root = copy.deepcopy(candidate['roots'][str(ROOT)])
+    root = copy.deepcopy(candidate['roots'][str(root_id)])
     definition = strict_json(root['content'])
-    hashes = {row['id']: row['sha256'] for row in list(members.values()) + candidate['externalNodes']}
+    hashes = {row['id']: row.get('sha256', row.get('declaredMemberSha256'))
+              for row in list(members.values()) + candidate['externalNodes']}
     definition['entry'] = mapping[definition['entry']]
     if definition.get('exception'):
         definition['exception'] = mapping[definition['exception']]
@@ -135,26 +163,32 @@ def prepare(candidate, source, mapping, fake=False):
         item['id'] = mapping.get(item['id'], item['id'])
         item['sha256'] = hashes[item['id']]
     definition['transitionsSha256'] = transition_hash(links)
-    root.update(id=mapping[ROOT], content=encoded(definition))
+    root.update(id=mapping[root_id], content=encoded(definition))
     root.update(sha256=digest(root['content']), bytes=len(root['content'].encode()))
     envelope.update(roots={str(root['id']): root}, members=members, links=links)
     artifact = envelope['artifact']
     artifact.update(ownedNodeIds=sorted(mapping.values()),
                     state='offline-remapped-unqualified', sourceIdsMustNotBeOverwritten=True)
-    artifact['newNodeKeys'] = {key: mapping[value] for key, value in artifact['newNodeKeys'].items()}
+    for field in ('newNodeKeys', 'sourceToCandidateIds'):
+        if field in artifact:
+            artifact[field] = {key: mapping[value] for key, value in artifact[field].items()}
     result = {
         'state': 'offline-fake-ids' if fake else 'offline-allocated-ids-unqualified',
-        'candidateSha256': CANDIDATE_SHA256, 'sourceSnapshotSha256': SOURCE_SHA256,
+        'candidateSha256': CANDIDATE_SHA256 if attempt == 1 else ATTEMPT2_CANDIDATE_SHA256,
+        'sourceSnapshotSha256': SOURCE_SHA256 if attempt == 1 else ATTEMPT2_SOURCE_SHA256,
         'allocationMap': {str(key): mapping[key] for key in sorted(mapping)},
-        'memberWrites': [members[str(mapping[key])] for key in sorted(OWNED - {ROOT})],
+        'memberWrites': [members[str(mapping[key])] for key in sorted(owned - {root_id})],
         'links': links, 'rootWritesLast': [root],
-        'borrowedMembers': [members[str(key)] for key in sorted(BORROWED)],
+        'borrowedMembers': [members[str(key)] for key in sorted(borrowed)],
         'externalNodes': copy.deepcopy(candidate['externalNodes']), 'backendEnvelope': envelope,
-        'sourcePins': [{key: row[key] for key in ('id', 'bytes', 'sha256')}
+        'sourcePins': [{key: row[key] for key in ('id', 'bytes', 'sha256', 'declaredMemberSha256',
+                                                        'freshBodyHashVerified') if key in row and
+                         (attempt == 2 or key in {'id', 'bytes', 'sha256'})}
                        for row in list(originals.values()) + source['externalNodes']],
         'expectedOwnerId': 3, 'allocationMetadata': {'access': 'Read, Write', 'skipEmbedding': True},
-        'rollbackSelectors': {'chat': ROOT, 'thought': 153055, 'persona': 148925},
-        'retainedRollbackRoots': [ROOT, 152812, 152800],
+        'rollbackSelectors': {'chat': candidate['artifact']['sourceRootId'], 'thought': 153055, 'persona': 148925},
+        'retainedRollbackRoots': ([ROOT, 152812, 152800] if attempt == 1 else
+                                  [candidate['artifact']['sourceRootId'], ROOT, 152812, 152800]),
         'requiredGates': ['fresh-source-and-borrowed-pins', 'native-full-Engine-fake',
                           'actual-ID-native-repeat-before-root', 'independent-QA', 'Ops-publication-release'],
     }
@@ -170,7 +204,8 @@ def write_manifest(path, result):
 
 def validate_manifest(candidate, source, result):
     """Reject payload or custody drift against the complete deterministic remap."""
-    mapping = receipt(encoded(result['allocationMap']))
+    family(candidate)
+    mapping = receipt(encoded(result['allocationMap']), set(candidate['artifact']['ownedNodeIds']))
     require(result['state'] in {'offline-fake-ids', 'offline-allocated-ids-unqualified'},
             'manifest state changed')
     expected = prepare(candidate, source, mapping, result['state'] == 'offline-fake-ids')
@@ -188,13 +223,19 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     candidate_raw = args.candidate.read_bytes().decode('utf-8')
-    source_path = args.source or args.candidate.with_name('chat-robustness-attempt1-source.json')
+    candidate = strict_json(candidate_raw)
+    attempt = family(candidate)
+    owned = set(candidate['artifact']['ownedNodeIds'])
+    source_path = args.source or args.candidate.with_name(f'chat-robustness-attempt{attempt}-source.json')
     source_raw = source_path.read_bytes().decode('utf-8')
-    require(digest(candidate_raw) == CANDIDATE_SHA256, 'candidate raw bytes changed')
-    require(digest(source_raw) in {SOURCE_SHA256, NORMALIZED_SOURCE_SHA256}, 'source raw bytes changed')
+    require(digest(candidate_raw) == (CANDIDATE_SHA256 if attempt == 1 else ATTEMPT2_CANDIDATE_SHA256),
+            'candidate raw bytes changed')
+    require(digest(source_raw) in ({SOURCE_SHA256, NORMALIZED_SOURCE_SHA256} if attempt == 1 else
+                                 {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_NORMALIZED_SOURCE_SHA256}),
+            'source raw bytes changed')
     candidate, source = strict_json(candidate_raw), strict_json(source_raw)
-    mapping = ({old: 920000001 + index for index, old in enumerate(sorted(OWNED))}
-               if args.fake_ids else receipt(args.allocation_map.read_text(encoding='utf-8')))
+    mapping = ({old: 920000001 + index for index, old in enumerate(sorted(owned))}
+               if args.fake_ids else receipt(args.allocation_map.read_text(encoding='utf-8'), owned))
     result = prepare(candidate, source, mapping, args.fake_ids)
     write_manifest(args.output, result)
     print(json.dumps({'ownedNodes': len(mapping), 'members': 23, 'edges': len(result['links']),
