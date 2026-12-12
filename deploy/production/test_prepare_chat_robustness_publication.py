@@ -1,0 +1,239 @@
+"""Attempt1 publication qualification checks; design: DiVoid #42017."""
+
+import argparse
+import copy
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import prepare_chat_robustness_publication as pub
+
+
+class PublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.candidate_path = Path(os.environ.get('ATTEMPT1_CANDIDATE', pub.DEFAULT_CANDIDATE))
+        cls.source_path = Path(os.environ.get('ATTEMPT1_SOURCE',
+                                             cls.candidate_path.with_name('chat-robustness-attempt1-source.json')))
+        cls.candidate = pub.strict_json(cls.candidate_path.read_bytes())
+        cls.source = pub.strict_json(cls.source_path.read_bytes())
+
+    def mapping(self, start=920000001):
+        return {old: start + index for index, old in enumerate(sorted(pub.OWNED))}
+
+    def manifest(self, fake=True):
+        return pub.prepare(self.candidate, self.source, self.mapping(), fake)
+
+    def test_exact_receipt_and_forward_endpoints(self):
+        mapping = self.mapping(777000001)
+        parsed = pub.receipt(json.dumps({str(key): value for key, value in mapping.items()}))
+        result = pub.prepare(self.candidate, self.source, parsed)
+        self.assertEqual('offline-allocated-ids-unqualified', result['state'])
+        expected = [dict(edge, sourceId=mapping.get(edge['sourceId'], edge['sourceId']),
+                         targetId=mapping.get(edge['targetId'], edge['targetId']))
+                    for edge in self.candidate['links']]
+        self.assertEqual(expected, result['links'])
+        all_ids = {row['id'] for row in result['memberWrites'] + result['borrowedMembers']}
+        self.assertEqual({mapping[key] for key in pub.OWNED - {pub.ROOT}} | pub.BORROWED, all_ids)
+        root = pub.strict_json(result['rootWritesLast'][0]['content'])
+        self.assertEqual(mapping[153070], root['entry'])
+        self.assertEqual(all_ids | {148925}, {row['id'] for row in root['members']})
+        self.assertEqual({mapping[pub.ROOT]}, {row['id'] for row in result['rootWritesLast']})
+        self.assertEqual(16, len(result['memberWrites']))
+        self.assertEqual(27, len(result['links']))
+        self.assertTrue(all(edge['sourceId'] in mapping.values() or edge['targetId'] in mapping.values()
+                            for edge in result['links']))
+
+    def test_receipt_raw_duplicates_aliases_missing_unknown(self):
+        raw = json.dumps({str(key): value for key, value in self.mapping().items()})
+        duplicate = raw[:-1] + ',"151125":999999999}'
+        cases = [duplicate, raw.replace('"151125"', '"0151125"'),
+                 raw.replace('"151125"', '"+151125"'),
+                 raw.replace('"151125"', '"151125.0"'),
+                 json.dumps({key: value for key, value in self.mapping().items() if key != 151125}),
+                 raw[:-1] + ',"1":777}', '[]']
+        for value in cases:
+            with self.subTest(value=value[:35]), self.assertRaises(ValueError):
+                pub.receipt(value)
+
+    def test_boolean_int64_duplicate_and_reserved_id_rejections(self):
+        for value in (True, False, 0, -1, 2**63, 1.0, '777', 151112, 148925,
+                      153064, 900419320001, 153055, 152812, 152800, 149472, 920000002):
+            mapping = self.mapping()
+            mapping[151125] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                pub.prepare(self.candidate, self.source, mapping)
+        mapping = self.mapping()
+        mapping.pop(151125)
+        mapping[True] = 777000001
+        with self.assertRaises(ValueError):
+            pub.prepare(self.candidate, self.source, mapping)
+        mapping = self.mapping()
+        mapping[151125] = 2**63 - 1
+        pub.prepare(self.candidate, self.source, mapping)
+
+    def test_source_candidate_body_hash_and_borrowed_drift_fail_closed(self):
+        for subject in ('source', 'candidate', 'borrowed', 'hash', 'private', 'edge'):
+            candidate, source = copy.deepcopy(self.candidate), copy.deepcopy(self.source)
+            if subject == 'source':
+                root = (source['roots'][0] if type(source['roots']) is list else source['roots'][str(pub.ROOT)])
+                root['content'] += ' '
+            elif subject == 'candidate':
+                candidate['members']['153071']['content'] += ' '
+            elif subject == 'borrowed':
+                candidate['members']['151112']['name'] += ' changed'
+            elif subject == 'hash':
+                candidate['members']['153071']['sha256'] = '0' * 64
+            elif subject == 'private':
+                candidate['externalNodes'][0]['content'] = 'forbidden'
+            else:
+                candidate['links'][0]['context'] += ' '
+            with self.subTest(subject=subject), self.assertRaises(ValueError):
+                pub.prepare(candidate, source, self.mapping())
+
+    def test_inverse_parity_native_refs_and_literal_preservation(self):
+        mapping = self.mapping()
+        inverse = {value: key for key, value in mapping.items()}
+        candidate_before, source_before = pub.encoded(self.candidate), pub.encoded(self.source)
+        result = self.manifest()
+        for row in result['memberWrites']:
+            original = self.candidate['members'][str(inverse[row['id']])]
+            self.assertEqual({key: value for key, value in original.items()
+                              if key not in {'id', 'content', 'sha256', 'bytes'}},
+                             {key: value for key, value in row.items()
+                              if key not in {'id', 'content', 'sha256', 'bytes'}})
+            if row['type'] == 'process-step':
+                self.assertEqual(pub.strict_json(original['content']),
+                                 pub.strict_json(pub.remap_step(row['content'], inverse)))
+            else:
+                self.assertEqual(original['content'], row['content'])
+        literal = '{"tool":151125,"tools":[151125],"context":[{"node":151125}],"input":{"literal":151125,"text":"151125"}}'
+        actual = pub.strict_json(pub.remap_step(literal, mapping))
+        self.assertEqual(mapping[151125], actual['tool'])
+        self.assertEqual([mapping[151125]], actual['tools'])
+        self.assertEqual(mapping[151125], actual['context'][0]['node'])
+        self.assertEqual({'literal': 151125, 'text': '151125'}, actual['input'])
+        before_root = pub.strict_json(self.candidate['roots'][str(pub.ROOT)]['content'])
+        restored_root = pub.strict_json(result['rootWritesLast'][0]['content'])
+        restored_root['entry'] = inverse[restored_root['entry']]
+        if restored_root.get('exception'):
+            restored_root['exception'] = inverse[restored_root['exception']]
+        original_hashes = {item['id']: item['sha256'] for item in before_root['members']}
+        for item in restored_root['members']:
+            item['id'] = inverse.get(item['id'], item['id'])
+            item['sha256'] = original_hashes[item['id']]
+        restored_root['transitionsSha256'] = before_root['transitionsSha256']
+        self.assertEqual(before_root, restored_root)
+        self.assertEqual(candidate_before, pub.encoded(self.candidate))
+        self.assertEqual(source_before, pub.encoded(self.source))
+
+    def test_hashes_rootlast_envelope_and_original_provenance(self):
+        result = self.manifest()
+        envelope = result['backendEnvelope']
+        rows = result['memberWrites'] + result['borrowedMembers'] + result['externalNodes']
+        hashes = {row['id']: row['sha256'] for row in rows}
+        for row in result['memberWrites'] + result['rootWritesLast']:
+            self.assertEqual(pub.digest(row['content']), row['sha256'])
+            self.assertEqual(len(row['content'].encode()), row['bytes'])
+        root = pub.strict_json(result['rootWritesLast'][0]['content'])
+        self.assertTrue(all(item['sha256'] == hashes[item['id']] for item in root['members']))
+        expected_rows = sorted([edge['sourceId'], edge['targetId'], edge['context']]
+                               for edge in result['links'])
+        self.assertEqual(pub.digest(pub.encoded(expected_rows)), root['transitionsSha256'])
+        self.assertEqual(result['rootWritesLast'][0], next(iter(envelope['roots'].values())))
+        self.assertEqual(set(envelope['members']), {str(row['id']) for row in rows if 'content' in row})
+        self.assertEqual(153064, envelope['artifact']['sourceRootId'])
+        self.assertEqual(self.candidate['artifact']['sourceRootSha256'], envelope['artifact']['sourceRootSha256'])
+        self.assertEqual(pub.source_view(self.source)['thoughtBaseline'], envelope['artifact']['unchangedThought'])
+        self.assertEqual({'chat': 153064, 'thought': 153055, 'persona': 148925}, result['rollbackSelectors'])
+        self.assertEqual(self.candidate['externalNodes'], result['externalNodes'])
+        self.assertTrue(all('content' not in row for row in result['externalNodes']))
+        self.assertEqual([self.candidate['members'][str(key)] for key in sorted(pub.BORROWED)],
+                         result['borrowedMembers'])
+
+    def test_payload_tamper_validator(self):
+        baseline = self.manifest()
+        pub.validate_manifest(self.candidate, self.source, baseline)
+        for subject in ('body', 'root', 'edge', 'borrowed', 'metadata', 'projection', 'allocation'):
+            value = copy.deepcopy(baseline)
+            if subject == 'body':
+                value['memberWrites'][0]['content'] += ' '
+            elif subject == 'root':
+                value['rootWritesLast'] = []
+            elif subject == 'edge':
+                value['links'][0]['targetId'] = 1
+            elif subject == 'borrowed':
+                value['borrowedMembers'][0]['sha256'] = '0' * 64
+            elif subject == 'metadata':
+                value['allocationMetadata']['access'] = 'None'
+            elif subject == 'projection':
+                value['backendEnvelope']['artifact']['sourceRootId'] = 1
+            else:
+                value['allocationMap']['151125'] = True
+            with self.subTest(subject=subject), self.assertRaises(ValueError):
+                pub.validate_manifest(self.candidate, self.source, value)
+
+    def test_cli_fake_actual_exclusive_and_protection(self):
+        script = str(Path(pub.__file__).resolve())
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = directory / 'receipt.json'
+            receipt.write_text(json.dumps({str(key): value for key, value in self.mapping(778000001).items()}))
+            common = [sys.executable, '-B', script, '--candidate', str(self.candidate_path),
+                      '--source', str(self.source_path)]
+            for mode in (['--fake-ids'], ['--allocation-map', str(receipt)]):
+                output = directory / ('fake.json' if mode[0] == '--fake-ids' else 'actual.json')
+                run = subprocess.run(common + mode + ['--output', str(output)], capture_output=True, text=True)
+                self.assertEqual(0, run.returncode, run.stderr)
+                self.assertEqual(17, json.loads(run.stdout)['ownedNodes'])
+                self.assertEqual(0o600, stat.S_IMODE(output.stat().st_mode))
+                before = output.read_bytes()
+                repeat = subprocess.run(common + mode + ['--output', str(output)], capture_output=True)
+                self.assertNotEqual(0, repeat.returncode)
+                self.assertEqual(before, output.read_bytes())
+                pub.validate_manifest(self.candidate, self.source, pub.strict_json(before))
+
+    def test_cli_bad_input_never_creates_output(self):
+        script = str(Path(pub.__file__).resolve())
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for case in ('candidate', 'source', 'duplicate', 'alias', 'raw-newlines'):
+                candidate, source = self.candidate_path, self.source_path
+                output = directory / (case + '-output.json')
+                mode = ['--fake-ids']
+                if case in {'candidate', 'raw-newlines'}:
+                    candidate = directory / (case + '.json')
+                    raw = self.candidate_path.read_bytes()
+                    candidate.write_bytes(raw + b' ' if case == 'candidate' else raw.replace(b'\n', b'\r\n'))
+                elif case == 'source':
+                    source = directory / 'source.json'
+                    source.write_bytes(self.source_path.read_bytes() + b' ')
+                else:
+                    receipt = directory / (case + '.json')
+                    raw = json.dumps({str(key): value for key, value in self.mapping().items()})
+                    receipt.write_text(raw[:-1] + ',"151125":777}' if case == 'duplicate'
+                                       else raw.replace('"151125"', '"0151125"'))
+                    mode = ['--allocation-map', str(receipt)]
+                run = subprocess.run([sys.executable, '-B', script, '--candidate', str(candidate),
+                                      '--source', str(source), *mode, '--output', str(output)],
+                                     capture_output=True)
+                with self.subTest(case=case):
+                    self.assertNotEqual(0, run.returncode)
+                    self.assertFalse(output.exists())
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--candidate')
+    parser.add_argument('--source')
+    args, remaining = parser.parse_known_args()
+    if args.candidate:
+        os.environ['ATTEMPT1_CANDIDATE'] = args.candidate
+    if args.source:
+        os.environ['ATTEMPT1_SOURCE'] = args.source
+    unittest.main(argv=[sys.argv[0]] + remaining)
