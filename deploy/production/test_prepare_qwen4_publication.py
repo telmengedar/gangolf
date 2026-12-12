@@ -163,6 +163,12 @@ class Qwen4PreparationTests(unittest.TestCase):
             candidate = json.loads(raw)
             self.assertEqual(candidate["state"], "offline-allocated-ids-unqualified")
             self.assertIn("current-native-load-render-model-selector", candidate["requiredGates"])
+            self.assertEqual(candidate["expectedOwnerId"], 3)
+            self.assertEqual(candidate["allocationMetadata"], {"access": "Read, Write", "skipEmbedding": True})
+            self.assertEqual(candidate["rollbackSelectors"], {"chat": 152812, "thought": 152800, "persona": 148925})
+            self.assertEqual(candidate["sourcePins"],
+                             [{key: row[key] for key in ("id", "sha256", "bytes")}
+                              for row in self.source["nodes"] + self.source["externalNodes"]])
             with patch("sys.argv", argv), self.assertRaises(FileExistsError):
                 tool.main()
             self.assertEqual(output.read_text(), raw)
