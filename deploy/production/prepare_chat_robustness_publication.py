@@ -1,9 +1,4 @@
-"""Prepare Attempt1 root-last payloads offline, without allocating or publishing.
-
-Use --candidate and --source for the qualified public inputs. --fake-ids creates
-deterministic qualification IDs; --allocation-map consumes an exact Ops receipt.
-backendEnvelope is the native helper input; external bodies stay metadata-only.
-"""
+"""Attempt1 publication tooling; design: DiVoid #42016."""
 
 import argparse
 import copy

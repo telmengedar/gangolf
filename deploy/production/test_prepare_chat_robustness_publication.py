@@ -1,8 +1,4 @@
-"""Exercise offline identity/preservation boundaries; no Python workflow execution.
-
-Run directly with --candidate OWNER_PATH --source QUALIFIED_SNAPSHOT_PATH.
-ATTEMPT1_CANDIDATE/ATTEMPT1_SOURCE also support unittest discovery after integration.
-"""
+"""Attempt1 publication qualification checks; design: DiVoid #42017."""
 
 import argparse
 import copy
