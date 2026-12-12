@@ -52,7 +52,6 @@ func attempt1References(t *testing.T, b nativeCandidate, target string, role str
 	return ids
 }
 
-// This selects artifact predicates for contract examples; it is not an Engine substitute.
 func attempt1Next(t *testing.T, b nativeCandidate, id string, value map[string]any) int64 {
 	t.Helper()
 	var fallback int64
@@ -222,7 +221,6 @@ func TestAttempt1ExactPromptsAndPrivateMetadata(t *testing.T) {
 
 func TestAttempt1ConversionErrorsRemainFailures(t *testing.T) {
 	_, b := attempt1Bundles(t)
-	// These native errors happen before graph traversal; the artifact must not catch them.
 	for id, member := range b.Members {
 		if member.Type != "process-step" {
 			continue
@@ -284,7 +282,6 @@ func TestAttempt1BudgetsAndPreservation(t *testing.T) {
 				found = true
 			}
 		}
-		// Composition selects the already-read persona through transport.
 		if id == "153068" {
 			found = reflect.DeepEqual(step["context"], attempt1Step(t, source, id)["context"])
 		}
