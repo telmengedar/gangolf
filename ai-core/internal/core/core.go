@@ -130,31 +130,29 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		return true
 	}
 	text, silent, fallback := c.prepareReply(key, result, err, "run failed")
-	if !silent && !fallback && repeated(text, batch.History) {
-		notice := fmt.Sprintf("You violated your contract and failed to behave like a natural conversation partner. Your answer %q was not sent: it repeats a reply you already gave earlier in this conversation. Reply to the request with something you have not said before.", text)
-		retryInput := appendNotice(input, notice)
-		c.log.Info("repeat detected; requesting a fresh answer", "service", key.Service, "channel", key.Channel, "outcome", "repeat-reask", "violations", len(c.violations[key]))
+	if fallback || (!silent && repeated(text, batch.History)) {
+		if !fallback {
+			c.log.Info("repeat detected; requesting a fresh answer", "service", key.Service, "channel", key.Channel, "outcome", "repeat-reask", "violations", len(c.violations[key]))
+		}
 		retryStarted := c.now()
 		if ctx.Err() != nil {
 			return true
 		}
-		retry, retryErr := c.runner.Run(ctx, retryInput, batch.History)
+		retry, retryErr := c.runner.Run(ctx, input, batch.History)
 		took += c.now().Sub(retryStarted)
 		if ctx.Err() != nil || cancelledRun(retryErr) {
 			return true
 		}
-		text, silent, fallback = c.prepareReply(key, retry, retryErr, "repeat re-ask failed")
+		text, silent, fallback = c.prepareReply(key, retry, retryErr, "direct recovery failed")
 		result = retry
 		if !silent && !fallback && repeated(text, batch.History) {
 			c.violations[key] = append(c.violations[key], c.now())
-			count := len(c.violations[key])
-			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", count, "window", repeatViolationWindow)
-			c.logTurn(key, batch, took, len(text), true, "repeat-withheld")
-			return true
+			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", len(c.violations[key]), "window", repeatViolationWindow)
+			text, fallback = SafeFallback, true
 		}
 	}
 	if silent {
-		c.logTurn(key, batch, took, len(text), silent, outcome(result, silent))
+		c.logTurn(key, batch, took, 0, true, outcome(result, true))
 		return true
 	}
 	if ctx.Err() != nil {
@@ -176,7 +174,7 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	} else {
 		kind := outcome(result, false)
 		if fallback {
-			kind = "safe-fallback"
+			kind = "neutral-degraded"
 		}
 		c.logTurn(key, batch, took, len(text), false, kind)
 	}

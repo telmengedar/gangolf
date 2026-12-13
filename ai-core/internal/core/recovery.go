@@ -10,26 +10,31 @@ import (
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
-// SafeFallback is the authored workflow's exact operational failure notice.
-const SafeFallback = processor.SafeFallback
+const SafeFallback = processor.ConversationalFallback
 
 func cancelledRun(err error) bool {
 	return errors.Is(err, context.Canceled)
 }
 
 func (c *Core) prepareReply(key window.Key, result processor.Result, err error, failureMessage string) (text string, silent, fallback bool) {
-	if err != nil {
+	if err != nil || result.Failed {
 		fields := []any{"service", key.Service, "channel", key.Channel, "outcome", "workflow-error"}
 		c.log.Error(failureMessage, append(fields, processFailureFields(err)...)...)
 		return SafeFallback, false, true
 	}
 	if result.Silent {
-		return "", true, false
+		if result.Chosen && result.Reply == "" {
+			return "", true, false
+		}
+		return SafeFallback, false, true
 	}
 	text = sanitize(result.Reply, c.labels)
 	reason := unsafeReplyReason(text)
 	if reason != "" {
 		c.log.Warn("unsafe reply replaced", "service", key.Service, "channel", key.Channel, "reason", reason, "replyBytes", len(text))
+		return SafeFallback, false, true
+	}
+	if text == processor.SafeFallback {
 		return SafeFallback, false, true
 	}
 	return text, false, text == SafeFallback

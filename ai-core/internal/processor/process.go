@@ -75,7 +75,7 @@ func workflowHistory(history []window.Exchange) []workflowExchange {
 	exchanges := make([]workflowExchange, len(history))
 	for i, item := range history {
 		exchanges[i] = workflowExchange{Input: item.Input}
-		if item.Reply != "" && item.Reply != SafeFallback {
+		if item.Reply != "" && item.Reply != SafeFallback && item.Reply != ConversationalFallback {
 			exchanges[i].Reply = &workflowReply{Role: "assistant", Author: "Gangolf", Text: item.Reply}
 		}
 	}

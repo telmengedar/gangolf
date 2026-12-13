@@ -36,6 +36,7 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 		name, reply, want string
 		err               error
 		silent            bool
+		chosen            bool
 	}{
 		{name: "workflow error", err: errors.New("PRIVATE arbitrary failure"), want: SafeFallback},
 		{name: "inner timeout with live parent", err: &processor.ProcessError{Code: "transport", Cause: context.DeadlineExceeded}, want: SafeFallback},
@@ -48,19 +49,24 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 		{name: "carriage return", reply: "PRIVATE first\rsecond", want: SafeFallback},
 		{name: "nul", reply: "PRIVATE first\x00second", want: SafeFallback},
 		{name: "authored fallback", reply: SafeFallback, want: SafeFallback},
-		{name: "deliberate silence", silent: true},
+		{name: "deliberate silence", silent: true, chosen: true},
+		{name: "ambiguous silence", silent: true, want: SafeFallback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			sink := &processSink{}
 			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
 				calls++
-				return processor.Result{Reply: tc.reply, Silent: tc.silent}, tc.err
+				return processor.Result{Reply: tc.reply, Silent: tc.silent, Chosen: tc.chosen}, tc.err
 			}), sink)
 			var logs strings.Builder
 			c.log = slog.New(slog.NewTextHandler(&logs, nil))
-			if !c.turn(context.Background(), key) || calls != 1 {
-				t.Fatal("scenario did not execute exactly once")
+			wantCalls := 2
+			if tc.want != SafeFallback {
+				wantCalls = 1
+			}
+			if !c.turn(context.Background(), key) || calls != wantCalls {
+				t.Fatal("scenario did not consume the bounded generation allowance")
 			}
 			if tc.want == "" {
 				if len(sink.posts) != 0 {
@@ -70,9 +76,9 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 				t.Fatalf("posts=%q", sink.posts)
 			}
 			if tc.want == SafeFallback && len(c.memoryJobs) != 0 {
-				t.Fatal("operational failure queued memory")
+				t.Fatal("degraded turn queued memory")
 			}
-			if tc.want == SafeFallback && !strings.Contains(logs.String(), "outcome=safe-fallback") {
+			if tc.want == SafeFallback && !strings.Contains(logs.String(), "outcome=neutral-degraded") {
 				t.Fatal("fallback outcome absent")
 			}
 			if strings.Contains(logs.String(), "PRIVATE") {
@@ -87,7 +93,7 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 	}
 }
 
-func TestTurn_RepeatedFallbackNeverReasksOrWithholds(t *testing.T) {
+func TestTurn_RepeatedNeutralGeneration_UsesTwoCallsPerTurn(t *testing.T) {
 	calls := 0
 	sink := &processSink{}
 	c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
@@ -98,7 +104,7 @@ func TestTurn_RepeatedFallbackNeverReasksOrWithholds(t *testing.T) {
 		t.Fatal("first turn absent")
 	}
 	c.windows.Ingest([]window.Line{{ID: "2", Key: key, Speaker: "Ada", Text: "Gangolf, try again", Time: c.now().Add(time.Second)}}, c.now().Add(time.Second))
-	if !c.turn(context.Background(), key) || calls != 2 || len(sink.posts) != 2 {
+	if !c.turn(context.Background(), key) || calls != 4 || len(sink.posts) != 2 {
 		t.Fatalf("calls=%d posts=%q", calls, sink.posts)
 	}
 	if len(c.memoryJobs) != 0 || len(c.violations[key]) != 0 {
@@ -156,7 +162,7 @@ func TestTurn_FallbackDeliveryNeverRetriesAndRetainsOnlySubmitted(t *testing.T) 
 			var logs strings.Builder
 			c.log = slog.New(slog.NewTextHandler(&logs, nil))
 			c.turn(context.Background(), key)
-			if calls != 1 || len(sink.posts) != 1 || sink.posts[0] != SafeFallback || len(c.memoryJobs) != 0 {
+			if calls != 2 || len(sink.posts) != 1 || sink.posts[0] != SafeFallback || len(c.memoryJobs) != 0 {
 				t.Fatal("fallback retried or reviewed")
 			}
 			if submitted && !strings.Contains(logs.String(), "visibility unconfirmed") {
@@ -178,9 +184,9 @@ func TestTurn_FallbackDeliveryNeverRetriesAndRetainsOnlySubmitted(t *testing.T) 
 	}
 }
 
-func TestSafeFallbackMatchesAuthoredContract(t *testing.T) {
-	if SafeFallback != "I couldn't produce a reliable reply just now. Please try again." {
-		t.Fatal("notice differs from authored Graph contract")
+func TestSafeFallback_IsNeutral_LastResort(t *testing.T) {
+	if SafeFallback != "Ich bin da. Was möchtest du besprechen?" {
+		t.Fatal("neutral last resort changed")
 	}
 }
 
@@ -200,7 +206,7 @@ func TestTurn_RepeatRecoveryDoesNotReaskFallback(t *testing.T) {
 			c.windows.Ingest([]window.Line{{ID: "2", Key: key, Speaker: "Ada", Text: "Gangolf, another question", Time: c.now().Add(time.Second)}}, c.now().Add(time.Second))
 			c.turn(context.Background(), key)
 			if calls != 2 || len(sink.posts) != 1 || sink.posts[0] != SafeFallback || len(c.memoryJobs) != 0 || len(c.violations[key]) != 0 {
-				t.Fatal("repeat recovery did not deliver exact notice once without memory/reask")
+				t.Fatal("repeat recovery did not deliver neutral line once without memory/reask")
 			}
 		})
 	}

@@ -112,8 +112,8 @@ func TestAFailedRunStartsNoFollowUpRunForLinesWrittenDuringIt(t *testing.T) {
 
 	r.runTurnThenIdle()
 
-	if len(r.runner.calls) != 1 {
-		t.Fatalf("runs = %d, want no follow-up after a failed run", len(r.runner.calls))
+	if len(r.runner.calls) != 2 {
+		t.Fatalf("runs = %d, want only one recovery after a failed run", len(r.runner.calls))
 	}
 }
 
@@ -126,7 +126,7 @@ func TestASilentRunStartsNoFollowUpRunForLinesWrittenDuringIt(t *testing.T) {
 	r.runTurnThenIdle()
 
 	if len(r.runner.calls) != 1 {
-		t.Fatalf("runs = %d, want no follow-up after a silent run", len(r.runner.calls))
+		t.Fatalf("runs = %d, want no follow-up after intentional silence", len(r.runner.calls))
 	}
 	if len(r.messages.posts) != 0 {
 		t.Fatalf("posts = %+v, want nothing posted", r.messages.posts)
