@@ -1,4 +1,4 @@
-"""Chat publication tooling; designs: DiVoid #42016 and #42109."""
+"""Chat publication tooling; designs: DiVoid #42016, #42109 and #42442."""
 
 import argparse
 import copy
@@ -28,12 +28,34 @@ ATTEMPT2_SOURCE_SHA256 = "05e99b55a511330ed7ea9732249492d3666633d93b9c651ecacefd
 ATTEMPT2_NORMALIZED_SOURCE_SHA256 = "8f75cb57854e847996611b42014144e4ff6bbb2f56af0cf441f6be29f7b4ab6e"
 ATTEMPT2_SOURCE_JSON_SHA256 = "ba4c5c98e714269e7d5c1048f83ebcf41fa01b4758b8833dbf112d63145bed7f"
 
+DIRECT_CANDIDATE_SHA256 = "a3448305336875af7b97ee88c9c917f1d7470b8ba3bbfe61d64709f1bf0c7fea"
+DIRECT_CANDIDATE_JSON_SHA256 = "84d8ad768cae58960f35888057457848bda29950975ab0bdf79b45c3a2bf6765"
+DIRECT_SOURCE_SHA256 = "979884d8ea1e4bb2266957790d93d118529e3781953ac85febb5726e56257771"
+DIRECT_SOURCE_JSON_SHA256 = "f583835e6adc5031684d6d1b2cbc53e2c57d0e01d56a630d4bc083574fb99c0d"
+DIRECT_SNAPSHOT_SHA256 = "0cb9aef9b44541abe4fb323800b3eeaa237e5e37036b46b117d3d9baa8b623f1"
+DIRECT_SNAPSHOT_JSON_SHA256 = "3d0b99aa84b23bfc3164b1d97c49ba46078ad0dfad441d6ee3e1f1017f7f8996"
+DIRECT_RETAINED_IDS = frozenset((
+    148925, 149467, 149468, 149471, 149472, 151112, 151113, 151115, 151125, 151128,
+    151528, 151531, 151532, 151536, 151537, 151538, 151539, 151540, 151541, 151542,
+    151543, 151544, 151545, 151546, 151547, 151548, 151549, 151550, 151551, 151552,
+    151553, 151554, 151555, 151556, 151557, 151558, 151559, 151560, 151561, 151562,
+    151563, 151564, 151565, 151566, 151567, 151568, 151569, 151570, 151571, 151572,
+    151573, 151574, 151575, 151589, 151590, 151591, 151592, 151593, 151594, 151595,
+    151596, 151597, 151598, 151599, 151600, 151606, 152800, 152801, 152802, 152803,
+    152804, 152805, 152806, 152807, 152808, 152809, 152810, 152811, 152812, 152813,
+    152814, 152815, 152816, 152817, 152818, 152819, 152820, 152821, 152822, 152823,
+    152824, 153055, 153056, 153057, 153058, 153059, 153060, 153061, 153062, 153063,
+    153228, 153229, 153230, 153231, 153232, 153233, 153234, 153235, 153236, 153237,
+    153238, 153239, 153240, 153241, 153242, 153243, 153244,
+))
+
 
 def family(candidate):
     """Return the admitted family number; reject every unpinned candidate."""
     checksum = digest(encoded(candidate))
-    require(checksum in {CANDIDATE_JSON_SHA256, ATTEMPT2_CANDIDATE_JSON_SHA256}, "candidate changed")
-    return 1 if checksum == CANDIDATE_JSON_SHA256 else 2
+    checksums = (CANDIDATE_JSON_SHA256, ATTEMPT2_CANDIDATE_JSON_SHA256, DIRECT_CANDIDATE_JSON_SHA256)
+    require(checksum in checksums, "candidate changed")
+    return checksums.index(checksum) + 1
 
 
 def positive_id(value):
@@ -59,8 +81,9 @@ def source_view(source):
     """Return public row lists from a pinned raw or normalized source."""
     checksum = digest(encoded(source))
     require(checksum in {SOURCE_JSON_SHA256, NORMALIZED_SOURCE_JSON_SHA256,
-                         ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256}, 'source snapshot changed')
-    if checksum in {SOURCE_JSON_SHA256, ATTEMPT2_SOURCE_SHA256}:
+                         ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256,
+                         DIRECT_SOURCE_JSON_SHA256, DIRECT_SNAPSHOT_JSON_SHA256}, 'source snapshot changed')
+    if checksum in {SOURCE_JSON_SHA256, ATTEMPT2_SOURCE_SHA256, DIRECT_SNAPSHOT_JSON_SHA256}:
         return source
     result = {'roots': list(source['roots'].values()), 'members': list(source['members'].values()),
               'externalNodes': source['externalNodes']}
@@ -73,14 +96,15 @@ def check_inputs(candidate, source):
     """Bind allocation to the owner-authored candidate and qualified public source."""
     attempt = family(candidate)
     expected_sources = ({SOURCE_JSON_SHA256, NORMALIZED_SOURCE_JSON_SHA256} if attempt == 1 else
-                        {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256})
+                        {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_SOURCE_JSON_SHA256} if attempt == 2 else
+                        {DIRECT_SOURCE_JSON_SHA256, DIRECT_SNAPSHOT_JSON_SHA256})
     require(digest(encoded(source)) in expected_sources, "source does not match candidate family")
     source = source_view(source)
     artifact = candidate['artifact']
     owned, borrowed = set(artifact['ownedNodeIds']), set(artifact['borrowedMemberIds'])
     root = next(iter(candidate['roots'].values()))['id']
-    require(len(owned) == (17 if attempt == 1 else 15) and
-            len(borrowed) == (6 if attempt == 1 else 8) and not owned & borrowed,
+    require(len(owned) == ({1: 17, 2: 15, 3: 5}[attempt]) and
+            len(borrowed) == ({1: 6, 2: 8, 3: 1}[attempt]) and not owned & borrowed,
             "ownership partition changed")
     require(set(candidate['roots']) == {str(root)} and root in owned, "chat root changed")
     require(set(candidate['members']) == {str(key) for key in (owned - {root}) | borrowed},
@@ -99,7 +123,7 @@ def check_inputs(candidate, source):
         require(row['ownerId'] == 3 and row['access'] == 'Read, Write', "node protection changed")
         require(digest(row['content']) == row['sha256'] and
                 len(row['content'].encode()) == row['bytes'], "body hash or length changed")
-    require(len(candidate['links']) == 27, "edge count changed")
+    require(len(candidate['links']) == (4 if attempt == 3 else 27), "edge count changed")
     for edge in candidate['links']:
         require(type(edge['context']) is str and edge['linkType'] == 'Unidirectional',
                 "native edge representation changed")
@@ -109,7 +133,7 @@ def check_inputs(candidate, source):
     definition = strict_json(candidate['roots'][str(root)]['content'])
     hashes = {row['id']: row.get('sha256', row.get('declaredMemberSha256'))
               for row in list(candidate['members'].values()) + candidate['externalNodes']}
-    require(len(definition['members']) == 23 and
+    require(len(definition['members']) == (6 if attempt == 3 else 23) and
             {item['id'] for item in definition['members']} == set(map(int, candidate['members'])) | {148925},
             "root member union changed")
     require(all(item['sha256'] == hashes[item['id']] for item in definition['members']) and
@@ -131,12 +155,12 @@ def retained_ids(directory):
 
 
 def check_mapping(mapping, source, owned=OWNED, borrowed=BORROWED,
-                  retention_directory=DEFAULT_CANDIDATE.parent):
+                  retention_directory=DEFAULT_CANDIDATE.parent, additional_reserved=frozenset()):
     """Require injective disjoint IDs; retention_directory must contain both pinned sources."""
     require(set(mapping) == owned and all(type(key) is int for key in mapping),
             "allocation must cover exactly the integer owned keys")
     require(all(positive_id(value) for value in mapping.values()), "IDs must be positive int64 values")
-    reserved = owned | borrowed | retained_ids(retention_directory)
+    reserved = owned | borrowed | retained_ids(retention_directory) | additional_reserved
     reserved |= {row['id'] for row in source['members'] + source['roots']}
     require(len(set(mapping.values())) == len(owned) and not (set(mapping.values()) & reserved),
             "allocated IDs collide with each other or retained identities")
@@ -149,7 +173,8 @@ def prepare(candidate, source, mapping, fake=False, retention_directory=DEFAULT_
     owned = set(candidate['artifact']['ownedNodeIds'])
     borrowed = set(candidate['artifact']['borrowedMemberIds'])
     root_id = next(iter(candidate['roots'].values()))['id']
-    check_mapping(mapping, source, owned, borrowed, retention_directory)
+    check_mapping(mapping, source, owned, borrowed, retention_directory,
+                  DIRECT_RETAINED_IDS if attempt == 3 else frozenset())
     envelope = copy.deepcopy(candidate)
     members = {}
     for key, original in candidate['members'].items():
@@ -187,8 +212,8 @@ def prepare(candidate, source, mapping, fake=False, retention_directory=DEFAULT_
             artifact[field] = {key: mapping[value] for key, value in artifact[field].items()}
     result = {
         'state': 'offline-fake-ids' if fake else 'offline-allocated-ids-unqualified',
-        'candidateSha256': CANDIDATE_SHA256 if attempt == 1 else ATTEMPT2_CANDIDATE_SHA256,
-        'sourceSnapshotSha256': SOURCE_SHA256 if attempt == 1 else ATTEMPT2_SOURCE_SHA256,
+        'candidateSha256': {1: CANDIDATE_SHA256, 2: ATTEMPT2_CANDIDATE_SHA256, 3: DIRECT_CANDIDATE_SHA256}[attempt],
+        'sourceSnapshotSha256': {1: SOURCE_SHA256, 2: ATTEMPT2_SOURCE_SHA256, 3: DIRECT_SNAPSHOT_SHA256}[attempt],
         'allocationMap': {str(key): mapping[key] for key in sorted(mapping)},
         'memberWrites': [members[str(mapping[key])] for key in sorted(owned - {root_id})],
         'links': links, 'rootWritesLast': [root],
@@ -196,12 +221,13 @@ def prepare(candidate, source, mapping, fake=False, retention_directory=DEFAULT_
         'externalNodes': copy.deepcopy(candidate['externalNodes']), 'backendEnvelope': envelope,
         'sourcePins': [{key: row[key] for key in ('id', 'bytes', 'sha256', 'declaredMemberSha256',
                                                         'freshBodyHashVerified') if key in row and
-                         (attempt == 2 or key in {'id', 'bytes', 'sha256'})}
+                         (attempt != 1 or key in {'id', 'bytes', 'sha256'})}
                        for row in list(originals.values()) + source['externalNodes']],
         'expectedOwnerId': 3, 'allocationMetadata': {'access': 'Read, Write', 'skipEmbedding': True},
         'rollbackSelectors': {'chat': candidate['artifact']['sourceRootId'], 'thought': 153055, 'persona': 148925},
         'retainedRollbackRoots': ([ROOT, 152812, 152800] if attempt == 1 else
-                                  [candidate['artifact']['sourceRootId'], ROOT, 152812, 152800]),
+                                  [candidate['artifact']['sourceRootId'], ROOT, 152812, 152800] if attempt == 2 else
+                                  [153229, 152812, 152800]),
         'requiredGates': ['fresh-source-and-borrowed-pins', 'native-full-Engine-fake',
                           'actual-ID-native-repeat-before-root', 'independent-QA', 'Ops-publication-release'],
     }
@@ -241,19 +267,21 @@ def main():
     candidate = strict_json(candidate_raw)
     attempt = family(candidate)
     owned = set(candidate['artifact']['ownedNodeIds'])
-    source_path = args.source or args.candidate.with_name(f'chat-robustness-attempt{attempt}-source.json')
+    source_path = args.source or args.candidate.with_name(
+        'chat-direct-reply-source.json' if attempt == 3 else f'chat-robustness-attempt{attempt}-source.json')
     source_raw = source_path.read_bytes().decode('utf-8')
-    require(digest(candidate_raw) == (CANDIDATE_SHA256 if attempt == 1 else ATTEMPT2_CANDIDATE_SHA256),
+    require(digest(candidate_raw) == {1: CANDIDATE_SHA256, 2: ATTEMPT2_CANDIDATE_SHA256, 3: DIRECT_CANDIDATE_SHA256}[attempt],
             'candidate raw bytes changed')
     require(digest(source_raw) in ({SOURCE_SHA256, NORMALIZED_SOURCE_SHA256} if attempt == 1 else
-                                 {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_NORMALIZED_SOURCE_SHA256}),
+                                 {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_NORMALIZED_SOURCE_SHA256} if attempt == 2 else
+                                 {DIRECT_SOURCE_SHA256, DIRECT_SNAPSHOT_SHA256}),
             'source raw bytes changed')
     candidate, source = strict_json(candidate_raw), strict_json(source_raw)
     mapping = ({old: 920000001 + index for index, old in enumerate(sorted(owned))}
                if args.fake_ids else receipt(args.allocation_map.read_text(encoding='utf-8'), owned))
     result = prepare(candidate, source, mapping, args.fake_ids, args.retention_directory)
     write_manifest(args.output, result)
-    print(json.dumps({'ownedNodes': len(mapping), 'members': 23, 'edges': len(result['links']),
+    print(json.dumps({'ownedNodes': len(mapping), 'members': len(strict_json(result['rootWritesLast'][0]['content'])['members']), 'edges': len(result['links']),
                       'sha256': digest(args.output.read_text(encoding='utf-8')),
                       'nativeQualification': 'unverified', 'state': result['state']}))
 

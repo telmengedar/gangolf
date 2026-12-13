@@ -485,7 +485,7 @@ func TestOneChannelIsAnsweredPerTick(t *testing.T) {
 	}
 }
 
-func TestRunFailureMarksTheBatchAnsweredAndNeverRetries(t *testing.T) {
+func TestTurn_FailedPrimary_ExhaustsOneRecoveryAndConsumesBatch(t *testing.T) {
 	r := newRig(t)
 	r.bootstrap(t)
 	r.advance(time.Second)
@@ -498,11 +498,11 @@ func TestRunFailureMarksTheBatchAnsweredAndNeverRetries(t *testing.T) {
 	r.tick()
 	r.settle()
 
-	if len(r.runner.calls) != 1 {
-		t.Fatalf("runs = %d, want no retry of a failed turn", len(r.runner.calls))
+	if len(r.runner.calls) != 2 {
+		t.Fatalf("runs = %d, want only one bounded recovery", len(r.runner.calls))
 	}
 	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback {
-		t.Fatalf("posts = %+v, want one exact operational fallback", r.messages.posts)
+		t.Fatalf("posts = %+v, want one exact neutral fallback", r.messages.posts)
 	}
 	if !strings.Contains(r.logs.String(), "run failed") {
 		t.Fatalf("logs = %s, want the failure logged", r.logs.String())
@@ -670,7 +670,7 @@ func TestEmptyBotNameNeverStripsALeadingColon(t *testing.T) {
 	}
 }
 
-func TestSilentResultPostsNothingAndStillConsumesTheBatch(t *testing.T) {
+func TestTurn_MixedSilence_RecoversThenConsumesTheBatch(t *testing.T) {
 	r := newRig(t)
 	r.runner.result = processor.Result{Reply: "Sorry, I could not put an answer together.", Silent: true}
 	r.bootstrap(t)
@@ -683,11 +683,11 @@ func TestSilentResultPostsNothingAndStillConsumesTheBatch(t *testing.T) {
 	r.tick()
 	r.settle()
 
-	if len(r.messages.posts) != 0 {
-		t.Fatalf("posts = %+v, want nothing posted when gangolf has nothing to add", r.messages.posts)
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback {
+		t.Fatalf("posts = %+v, want neutral after unsuccessful silence", r.messages.posts)
 	}
-	if len(r.runner.calls) != 1 {
-		t.Fatalf("runs = %d, want the silent batch not asked again", len(r.runner.calls))
+	if len(r.runner.calls) != 2 {
+		t.Fatalf("runs = %d, want one bounded recovery and no new turn", len(r.runner.calls))
 	}
 }
 
@@ -718,9 +718,9 @@ func TestTurnLogTellsEveryOutcomeApart(t *testing.T) {
 		posts  int
 	}{
 		{"chosen silence", processor.Result{Silent: true, Chosen: true}, "outcome=chose-silence", "silent=true", 0},
-		{"failed turn", processor.Result{Reply: "Sorry, I could not put an answer together.", Silent: true, Failed: true}, "outcome=failed", "silent=true", 0},
-		{"blank reply", processor.Result{Silent: true}, "outcome=empty", "silent=true", 0},
-		{"reply that sanitises to nothing", processor.Result{Reply: "GangolfBot:"}, "outcome=safe-fallback", "silent=false", 1},
+		{"failed turn", processor.Result{Reply: "Sorry, I could not put an answer together.", Silent: true, Failed: true}, "outcome=neutral-degraded", "silent=false", 1},
+		{"blank reply", processor.Result{Silent: true}, "outcome=neutral-degraded", "silent=false", 1},
+		{"reply that sanitises to nothing", processor.Result{Reply: "GangolfBot:"}, "outcome=neutral-degraded", "silent=false", 1},
 		{"reply", processor.Result{Reply: "an answer"}, "outcome=replied", "silent=false", 1},
 	}
 	for _, c := range cases {
@@ -734,17 +734,17 @@ func TestTurnLogTellsEveryOutcomeApart(t *testing.T) {
 	}
 }
 
-func TestChosenSilenceIsNotPostedEvenWithAReplyAttached(t *testing.T) {
+func TestTurn_ChosenSilenceWithReply_RejectsAttachedReply(t *testing.T) {
 	r, line := turnLogFor(t, processor.Result{Reply: "left over text", Silent: true, Chosen: true})
 
-	if len(r.messages.posts) != 0 || !strings.Contains(line, "outcome=chose-silence") {
-		t.Fatalf("posts = %+v line = %s, want nothing posted and a chosen silence", r.messages.posts, line)
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback || !strings.Contains(line, "outcome=neutral-degraded") {
+		t.Fatalf("posts = %+v line = %s, want the mixed result replaced by neutral", r.messages.posts, line)
 	}
 }
 
-func TestSilentTurnLinesStayInTheNextTurnsHistory(t *testing.T) {
+func TestTurn_IntentionalSilence_RetainsReplylessHistory(t *testing.T) {
 	r := newRig(t)
-	r.runner.result = processor.Result{Silent: true}
+	r.runner.result = processor.Result{Silent: true, Chosen: true}
 	r.bootstrap(t)
 	r.advance(time.Second)
 	r.messages.add(channel, "vesper", "quiet chatter", r.clock)
@@ -816,7 +816,7 @@ func TestRepeatedAnswerGetsOneReaskAndCanThenBePosted(t *testing.T) {
 	r.tick()
 	r.settle()
 
-	if len(r.runner.calls) != 2 || !strings.Contains(r.runner.calls[1].input, "You violated your contract and failed to behave like a natural conversation partner") || !strings.Contains(r.runner.calls[1].input, "Your answer") || !strings.Contains(r.runner.calls[1].input, "not said before") {
+	if len(r.runner.calls) != 2 || r.runner.calls[1].input != r.runner.calls[0].input {
 		t.Fatalf("calls = %+v, want a single corrective re-ask", r.runner.calls)
 	}
 	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "A new answer." {
@@ -838,7 +838,7 @@ func TestRepeatComparisonUsesUnicodeCaselessMatching(t *testing.T) {
 	r.tick()
 	r.settle()
 
-	if len(r.runner.calls) != 2 || !strings.Contains(r.runner.calls[1].input, "You violated your contract") {
+	if len(r.runner.calls) != 2 || r.runner.calls[1].input != r.runner.calls[0].input {
 		t.Fatalf("calls = %+v, want Unicode caseless repeat to trigger a re-ask", r.runner.calls)
 	}
 	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "a fresh answer" {
@@ -856,8 +856,8 @@ func TestRepeatedRetryIsWithheldAndMutesLaterPromptForOneHour(t *testing.T) {
 	r.messages.add(channel, "vesper", "first new question", r.clock)
 	r.tick()
 	r.settle()
-	if len(r.messages.posts) != 0 || !strings.Contains(r.logs.String(), "outcome=repeat-withheld") || !strings.Contains(r.logs.String(), "violations=1") {
-		t.Fatalf("posts = %+v, logs = %s, want withheld retry and one violation", r.messages.posts, r.logs.String())
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != core.SafeFallback || !strings.Contains(r.logs.String(), "outcome=repeat-withheld") || !strings.Contains(r.logs.String(), "violations=1") {
+		t.Fatalf("posts = %+v, logs = %s, want repeated content withheld, neutral posted, and one violation", r.messages.posts, r.logs.String())
 	}
 
 	r.runner.result = processor.Result{Reply: "another fresh answer"}

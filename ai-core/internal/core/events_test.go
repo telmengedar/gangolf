@@ -359,7 +359,7 @@ func TestEventRunUnreadableUpdatesAndRecoveryHistoryAreContextSafe(t *testing.T)
 	calls := make(chan call, 4)
 	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
 		calls <- call{input, history}
-		return processor.Result{Silent: true}, nil
+		return processor.Result{Silent: true, Chosen: true}, nil
 	}), nil)
 	blank := liveRow("1", "  ")
 	readable := liveRow("1", "first readable observation")
@@ -401,7 +401,10 @@ func TestEventRunSilentAndFailedOutcomesDoNotOfferPrivateReview(t *testing.T) {
 				if mode == "run failed" {
 					return processor.Result{}, errors.New("synthetic failure")
 				}
-				return processor.Result{Reply: "outcome reply", Silent: mode == "silent"}, nil
+				if mode == "silent" {
+					return processor.Result{Silent: true, Chosen: true}, nil
+				}
+				return processor.Result{Reply: "outcome reply"}, nil
 			}), reviewer)
 			f.failPost.Store(mode == "post failed")
 			f.push(t, "message.created", liveRow("1", "outcome trigger"))
@@ -411,9 +414,9 @@ func TestEventRunSilentAndFailedOutcomesDoNotOfferPrivateReview(t *testing.T) {
 				t.Fatal("unsuccessful turn offered review")
 			default:
 			}
-			want := int64(0)
-			if mode == "post failed" || mode == "run failed" {
-				want = 1
+			want := int64(1)
+			if mode == "silent" {
+				want = 0
 			}
 			if f.posts.Load() != want || f.history.Load() != 1 {
 				t.Fatal("failed/silent event turn posted or polled unexpectedly")

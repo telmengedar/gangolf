@@ -1,4 +1,4 @@
-"""Chat publication checks; designs: DiVoid #42017 and #42109."""
+"""Chat publication checks; designs: DiVoid #42017, #42109 and #42442."""
 
 import argparse
 import copy
@@ -471,6 +471,145 @@ class Attempt2PublicationTests(unittest.TestCase):
             self.assertEqual(0, run.returncode, run.stderr)
             self.assertEqual('0dc982a6a65a772063a496493cbb0a981a0612c625e5ed977948610b387c1047',
                              pub.digest(output.read_text()))
+
+
+class DirectPublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.path = pub.DEFAULT_CANDIDATE.with_name('chat-direct-reply-candidate.json')
+        cls.candidate = pub.strict_json(cls.path.read_bytes())
+        cls.source = pub.strict_json(cls.path.with_name('chat-direct-reply-source.json').read_bytes())
+        cls.owned = set(cls.candidate['artifact']['ownedNodeIds'])
+
+    def mapping(self):
+        return {key: 940000001 + index * 17 for index, key in enumerate(sorted(self.owned))}
+
+    def test_direct_native_remap_and_preservation(self):
+        mapping = self.mapping()
+        original = pub.encoded(self.candidate), pub.encoded(self.source)
+        result = pub.prepare(self.candidate, self.source, mapping, True)
+        pub.validate_manifest(self.candidate, self.source, result)
+        self.assertEqual((4, 1, 4), (len(result['memberWrites']), len(result['borrowedMembers']), len(result['links'])))
+        self.assertEqual([self.candidate['members']['151112']], result['borrowedMembers'])
+        self.assertEqual(self.candidate['externalNodes'], result['externalNodes'])
+        self.assertTrue(all('content' not in row for row in result['externalNodes']))
+        root = pub.strict_json(result['rootWritesLast'][0]['content'])
+        self.assertEqual(1, root['maxJudgements'])
+        self.assertEqual(6, len(root['members']))
+        self.assertEqual(mapping[900551500002], root['entry'])
+        self.assertEqual(pub.transition_hash(result['links']), root['transitionsSha256'])
+        self.assertEqual([(151112, mapping[900551500002]),
+                          (mapping[900551500005], mapping[900551500003]),
+                          (mapping[900551500002], mapping[900551500003]),
+                          (mapping[900551500003], mapping[900551500004])],
+                         [(edge['sourceId'], edge['targetId']) for edge in result['links']])
+        self.assertEqual([edge['context'] for edge in self.candidate['links']],
+                         [edge['context'] for edge in result['links']])
+        hashes = {row['id']: row['sha256'] for row in result['memberWrites'] + result['borrowedMembers']}
+        hashes[148925] = self.candidate['externalNodes'][0]['declaredMemberSha256']
+        self.assertEqual(hashes, {row['id']: row['sha256'] for row in root['members']})
+        compose = pub.strict_json(result['backendEnvelope']['members'][str(mapping[900551500003])]['content'])
+        self.assertEqual('qwen4:35b-a3b-q4_K_M', compose['model'])
+        self.assertIs(False, compose['thinking'])
+        self.assertFalse({'tools', 'noAnswerRetry'} & set(compose))
+        inverse = {value: key for key, value in mapping.items()}
+        for row in result['memberWrites']:
+            before = self.candidate['members'][str(inverse[row['id']])]
+            if row['type'] == 'process-step':
+                self.assertEqual(pub.strict_json(before['content']),
+                                 pub.strict_json(pub.remap_step(row['content'], inverse)))
+            else:
+                self.assertEqual(before['content'], row['content'])
+        self.assertEqual({key: mapping[value] for key, value in self.candidate['artifact']['sourceToCandidateIds'].items()},
+                         result['backendEnvelope']['artifact']['sourceToCandidateIds'])
+        self.assertEqual({'chat': 153229, 'thought': 153055, 'persona': 148925}, result['rollbackSelectors'])
+        self.assertEqual(original, (pub.encoded(self.candidate), pub.encoded(self.source)))
+        for field in ('mapping', 'private', 'protection', 'root', 'edge'):
+            bad = copy.deepcopy(result)
+            if field == 'mapping':
+                bad['backendEnvelope']['artifact']['sourceToCandidateIds']['153229'] = 1
+            elif field == 'private':
+                bad['externalNodes'][0]['bodyRead'] = True
+            elif field == 'protection':
+                bad['allocationMetadata']['access'] = 'None'
+            elif field == 'root':
+                bad['rootWritesLast'] = []
+            else:
+                bad['links'][0]['context'] += ' '
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                pub.validate_manifest(self.candidate, self.source, bad)
+
+    def test_direct_receipts_and_all_retained_targets_fail_before_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = directory / 'receipt.json'
+            output = directory / 'output.json'
+            mapping = self.mapping()
+            raw = json.dumps({str(key): value for key, value in mapping.items()})
+            key = str(min(self.owned))
+            bad_receipts = [raw[:-1] + ',"' + key + '":999}', raw.replace('"' + key + '"', '"0' + key + '"'),
+                            raw.replace('"' + key + '"', '"+' + key + '"'),
+                            raw[:-1] + ',"1":777}', '{}', '[]']
+            for collision in sorted(pub.DIRECT_RETAINED_IDS | self.owned | pub.retained_ids(pub.DEFAULT_CANDIDATE.parent)):
+                bad = dict(mapping)
+                bad[min(self.owned)] = collision
+                bad_receipts.append(json.dumps({str(key): value for key, value in bad.items()}))
+            for value in (True, 0, -1, 2**63, 1.0, '777', mapping[max(self.owned)]):
+                bad = dict(mapping)
+                bad[min(self.owned)] = value
+                bad_receipts.append(json.dumps({str(key): value for key, value in bad.items()}))
+            for raw in bad_receipts:
+                receipt.write_text(raw)
+                run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(self.path),
+                                      '--allocation-map', str(receipt), '--output', str(output)], capture_output=True)
+                self.assertNotEqual(0, run.returncode)
+                self.assertFalse(output.exists())
+
+    def test_direct_private_flags_mapping_and_policy_drift_refused_before_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for field in ('private', 'mapping', 'owner', 'model', 'thinking'):
+                candidate = copy.deepcopy(self.candidate)
+                if field == 'private':
+                    candidate['externalNodes'][0]['bodyRead'] = True
+                elif field == 'mapping':
+                    candidate['artifact']['sourceToCandidateIds']['153229'] = 1
+                elif field == 'owner':
+                    candidate['roots']['900551500001']['access'] = 'None'
+                else:
+                    row = candidate['members']['900551500003']
+                    step = pub.strict_json(row['content'])
+                    step[field] = 'different' if field == 'model' else True
+                    row['content'] = pub.encoded(step)
+                    row.update(sha256=pub.digest(row['content']), bytes=len(row['content'].encode()))
+                path = directory / (field + '.json')
+                path.write_text(pub.encoded(candidate))
+                output = directory / (field + '-output.json')
+                run = subprocess.run([sys.executable, '-B', pub.__file__, '--candidate', str(path),
+                                      '--source', str(self.path.with_name('chat-direct-reply-source.json')),
+                                      '--fake-ids', '--output', str(output)], capture_output=True)
+                with self.subTest(field=field):
+                    self.assertNotEqual(0, run.returncode)
+                    self.assertFalse(output.exists())
+
+    def test_direct_cli_fake_and_exact_raw_pins(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            output = directory / 'fake.json'
+            common = [sys.executable, '-B', pub.__file__, '--candidate', str(self.path), '--fake-ids']
+            run = subprocess.run(common + ['--output', str(output)], capture_output=True, text=True)
+            self.assertEqual(0, run.returncode, run.stderr)
+            self.assertEqual((5, 6, 4), tuple(json.loads(run.stdout)[key] for key in ('ownedNodes', 'members', 'edges')))
+            self.assertEqual(0o600, stat.S_IMODE(output.stat().st_mode))
+            pub.validate_manifest(self.candidate, self.source, pub.strict_json(output.read_bytes()))
+            for name in ('candidate', 'source'):
+                changed = directory / (name + '.json')
+                path = self.path if name == 'candidate' else self.path.with_name('chat-direct-reply-source.json')
+                changed.write_bytes(path.read_bytes() + b' ')
+                target = directory / (name + '-refused.json')
+                run = subprocess.run(common + ['--' + name, str(changed), '--output', str(target)], capture_output=True)
+                self.assertNotEqual(0, run.returncode)
+                self.assertFalse(target.exists())
 
 
 if __name__ == '__main__':

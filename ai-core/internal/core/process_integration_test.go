@@ -46,10 +46,10 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 	}{
 		{"reply", `{"reply":"Gangolf: supported correction","silent":false}`, 200, 1, "supported correction"},
 		{"silence", `{"reply":"","silent":true}`, 200, 1, ""},
-		{"malformed", `{"reply":"leaking draft","silent":true}`, 200, 1, SafeFallback},
-		{"final reject", `{"reply":"leaking draft","silent":false}`, 422, 1, SafeFallback},
-		{"sanitized empty", `{"reply":"Gangolf:","silent":false}`, 200, 1, SafeFallback},
-		{"duplicate", `{"reply":"previous reply","silent":false}`, 200, 2, ""},
+		{"malformed", `{"reply":"leaking draft","silent":true}`, 200, 2, SafeFallback},
+		{"final reject", `{"reply":"leaking draft","silent":false}`, 422, 2, SafeFallback},
+		{"sanitized empty", `{"reply":"Gangolf:","silent":false}`, 200, 2, SafeFallback},
+		{"duplicate", `{"reply":"previous reply","silent":false}`, 200, 2, SafeFallback},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,7 +101,7 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 			if !ok || assistant["role"] != "assistant" || assistant["author"] != "Gangolf" || assistant["text"] != "previous reply" {
 				t.Fatal("trusted own reply provenance lost in actual core request")
 			}
-			if tc.calls == 2 && !strings.Contains(requests[1].Arguments.Message, "was not sent") {
+			if tc.calls == 2 && requests[1].Arguments.Message != requests[0].Arguments.Message {
 				t.Fatal("repeat reask contract lost")
 			}
 			if tc.post != "" {
@@ -236,7 +236,7 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 			t.Fatal("ordinary assistant reply lost")
 		}
 	}
-	if !strings.Contains(requests[1]["message"].(string), "was not sent") {
+	if requests[1]["message"] != requests[0]["message"] {
 		t.Fatal("repeat input not exercised")
 	}
 	c.windows.Ingest([]window.Line{{ID: "6", Key: key, Speaker: "Ada", Text: "follow up", Time: now.Add(time.Second)}}, now.Add(time.Second))

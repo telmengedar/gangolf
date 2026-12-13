@@ -32,8 +32,8 @@ func TestTurn_ProcessFailureLogsSafeStageWithFallback(t *testing.T) {
 	key := window.Key{Service: "Twitch", Channel: "101"}
 	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "PRIVATE-SPEAKER", Text: "Gangolf, PRIVATE-INPUT", Time: now}}, now)
-	if !c.turn(context.Background(), key) || calls != 1 {
-		t.Fatal("failed workflow not exercised exactly once")
+	if !c.turn(context.Background(), key) || calls != 2 {
+		t.Fatal("failed primary and secondary were not exercised exactly twice")
 	}
 	if len(sink.posts) != 1 || sink.posts[0] != SafeFallback {
 		t.Fatal("failed workflow did not post exact fallback")
@@ -84,7 +84,7 @@ func TestTurn_RepeatFailureLogsSameSafeStage(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			t.Fatal(err)
 		}
-		if row["msg"] == "repeat re-ask failed" {
+		if row["msg"] == "direct recovery failed" {
 			found = true
 			if row["failedStepID"] != float64(97) || row["processID"] != float64(81) || row["errorCode"] != "invalid_transition" {
 				t.Fatal("repeat failure metadata lost")
@@ -110,7 +110,7 @@ func TestTurn_InvalidFailureMetadataRemainsUnknownWithFallback(t *testing.T) {
 	key := window.Key{Service: "Twitch", Channel: "101"}
 	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "PRIVATE-SPEAKER", Text: "Gangolf, PRIVATE-INPUT", Time: now}}, now)
-	if !c.turn(context.Background(), key) || calls != 1 {
+	if !c.turn(context.Background(), key) || calls != 2 {
 		t.Fatal("invalid diagnostic scenario not exercised")
 	}
 	if len(sink.posts) != 1 || sink.posts[0] != SafeFallback {

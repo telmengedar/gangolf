@@ -23,7 +23,7 @@ func TestModelHistory_OperationalNoticesOmittedWithoutChangingEvidence(t *testin
 				{Input: "Ada: quoted notice: " + processor.SafeFallback, Reply: processor.SafeFallback},
 				{Input: "Bea: preserve similar reply whitespace", Reply: processor.SafeFallback + " "},
 				{Input: "Cam: preserve similar reply", Reply: strings.ToUpper(processor.SafeFallback)},
-				{Input: "Dee: keep this failure's question", Reply: processor.SafeFallback},
+				{Input: "Dee: quoted neutral: " + processor.ConversationalFallback, Reply: processor.ConversationalFallback},
 			}
 			original := slices.Clone(history)
 			var arguments map[string]any

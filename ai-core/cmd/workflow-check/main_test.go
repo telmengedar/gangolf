@@ -65,10 +65,14 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 			if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
 				t.Fatal(err)
 			}
-			if !result.Completed || calls != 1 || len(result.Calls) != 1 {
+			wantCalls := 1
+			if !reply {
+				wantCalls = 2
+			}
+			if !result.Completed || calls != wantCalls || len(result.Calls) != wantCalls {
 				t.Fatalf("result=%+v calls=%d", result, calls)
 			}
-			if len(result.ProcessResponses) != 1 || !json.Valid(result.ProcessResponses[0].Request) || len(result.ProcessResponses[0].Response) == 0 || result.ProcessResponses[0].RequestSHA256 == "" || result.ProcessResponses[0].ResponseSHA256 == "" {
+			if len(result.ProcessResponses) != wantCalls || !json.Valid(result.ProcessResponses[0].Request) || len(result.ProcessResponses[0].Response) == 0 || result.ProcessResponses[0].RequestSHA256 == "" || result.ProcessResponses[0].ResponseSHA256 == "" {
 				t.Fatal("same actual HTTP exchange was not captured")
 			}
 			if reply && (!bytes.Contains(result.ProcessResponses[0].Response, []byte("CAPTURE_ONLY")) || strings.Contains(result.Logs, "CAPTURE_ONLY") || strings.Contains(fmt.Sprint(result.Posts), "CAPTURE_ONLY")) {
@@ -78,8 +82,8 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				if len(result.Posts) != 1 || result.Posts[0].Text != "corrected answer" || result.Posts[0].Service != "private" {
 					t.Fatal("private delivery sink lost")
 				}
-			} else if len(result.Posts) != 0 || result.Calls[0].ErrorCode != "invalid_transition" || strings.Contains(result.Logs, "private feedback") {
-				t.Fatal("failed turn published or leaked")
+			} else if len(result.Posts) != 1 || result.Posts[0].Text != processor.ConversationalFallback || result.Calls[0].ErrorCode != "invalid_transition" || result.Calls[1].ErrorCode != "invalid_transition" || !strings.Contains(result.Logs, "neutral-degraded") || strings.Contains(result.Logs, "private feedback") {
+				t.Fatal("failed generation did not degrade safely")
 			}
 		})
 	}
@@ -124,7 +128,7 @@ func TestRoundTrip_CapturedBody_ReplaysExactBytesWithoutAnotherRequest(t *testin
 	}
 }
 
-func TestExecute_CapturedMalformedOrOversizedResponse_FailsWithoutPost(t *testing.T) {
+func TestExecute_CapturedMalformedOrOversizedResponse_DegradesAfterOneRecovery(t *testing.T) {
 	for _, tc := range []struct{ name, body, captureError string }{
 		{"malformed", `{"status":`, ""},
 		{"duplicate", `{"process":{"id":81,"name":"private","hash":"` + strings.Repeat("a", 64) + `"},"status":"completed","output":{"reply":"unsafe","reply":"safe","silent":false}}`, ""},
@@ -156,23 +160,24 @@ func TestExecute_CapturedMalformedOrOversizedResponse_FailsWithoutPost(t *testin
 			if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
 				t.Fatal(err)
 			}
-			if calls != 1 || !result.Completed || len(result.Calls) != 1 || result.Calls[0].ErrorCode == "" || len(result.Posts) != 0 || len(result.ProcessResponses) != 1 {
-				t.Fatal("malformed response was accepted or replayed")
+			if calls != 2 || !result.Completed || len(result.Calls) != 2 || result.Calls[0].ErrorCode == "" || result.Calls[1].ErrorCode == "" || len(result.Posts) != 1 || result.Posts[0].Text != processor.ConversationalFallback || len(result.ProcessResponses) != 2 {
+				t.Fatal("malformed response did not consume exactly one bounded recovery")
 			}
-			record := result.ProcessResponses[0]
-			if record.CaptureError != tc.captureError {
-				t.Fatal("capture bound/error evidence missing")
-			}
-			if tc.name == "limit" || tc.name == "truncated" {
-				if len(record.Response) != 0 || len(record.MalformedResponse) != 0 {
-					t.Fatal("over-limit body retained")
+			for _, record := range result.ProcessResponses {
+				if record.CaptureError != tc.captureError {
+					t.Fatal("capture bound/error evidence missing")
 				}
-			} else if tc.name == "malformed" {
-				if string(record.MalformedResponse) != tc.body {
-					t.Fatal("malformed response bytes lost")
+				if tc.name == "limit" || tc.name == "truncated" {
+					if len(record.Response) != 0 || len(record.MalformedResponse) != 0 {
+						t.Fatal("over-limit body retained")
+					}
+				} else if tc.name == "malformed" {
+					if string(record.MalformedResponse) != tc.body {
+						t.Fatal("malformed response bytes lost")
+					}
+				} else if string(record.Response) != tc.body {
+					t.Fatal("duplicate body normalized before strict decoder")
 				}
-			} else if string(record.Response) != tc.body {
-				t.Fatal("duplicate body normalized before strict decoder")
 			}
 		})
 	}
