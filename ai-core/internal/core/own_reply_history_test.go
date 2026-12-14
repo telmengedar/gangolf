@@ -61,7 +61,7 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 				})
 			}))
 			t.Cleanup(process.Close)
-			f := newLiveRig(t, processor.NewProcess(process.URL, 50, 51, process.Client()), nil)
+			f := newLiveRig(t, processor.NewProcess(process.URL, 50, 51, processor.DefaultModel, process.Client()), nil)
 			f.submission.Store(scenario.submitted)
 			f.failPost.Store(scenario.failed)
 			if scenario.duringPost {

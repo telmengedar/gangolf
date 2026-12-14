@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
@@ -28,6 +29,7 @@ type config struct {
 	minWords         map[window.Key]int
 	botName          string
 	processorURL     string
+	model            string
 	subject          int64
 	processorConfig  int64
 	memoryConfig     int64
@@ -55,6 +57,16 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		processorURL:    get("PROCESSOR_URL", defaultProcessorURL),
 		subject:         defaultSubject,
 		processorConfig: defaultConfig,
+	}
+	model, err := processor.LoadModel(lookup)
+	if err != nil {
+		return config{}, err
+	}
+	cfg.model = model
+	if _, present := lookup("PROCESSOR_MODEL"); present {
+		set = append(set, "PROCESSOR_MODEL")
+	} else {
+		defaulted = append(defaulted, "PROCESSOR_MODEL")
 	}
 	if cfg.apiKey == "" {
 		return config{}, fmt.Errorf("GANGOLF_API_KEY is required")

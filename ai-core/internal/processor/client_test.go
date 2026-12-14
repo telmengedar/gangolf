@@ -25,7 +25,7 @@ func serve(t *testing.T, status int, body string) (*processor.Client, *http.Requ
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(server.Close)
-	return processor.New(server.URL+"/", 1090, 4242, server.Client()), &seen, &seenBody
+	return processor.New(server.URL+"/", 1090, 4242, processor.DefaultModel, server.Client()), &seen, &seenBody
 }
 
 func TestRunsRequestShapeCarriesSubjectAndConfigButNoIdentity(t *testing.T) {
@@ -44,10 +44,10 @@ func TestRunsRequestShapeCarriesSubjectAndConfigButNoIdentity(t *testing.T) {
 	if err := json.Unmarshal([]byte(*body), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded) != 4 {
-		t.Fatalf("body keys = %v, want exactly input, subject, config and history", keys(decoded))
+	if len(decoded) != 5 {
+		t.Fatalf("body keys = %v, want exactly input, subject, config, model and history", keys(decoded))
 	}
-	if string(decoded["input"]) != `"rugen: gangolf?"` || string(decoded["subject"]) != "1090" || string(decoded["config"]) != "4242" {
+	if string(decoded["input"]) != `"rugen: gangolf?"` || string(decoded["subject"]) != "1090" || string(decoded["config"]) != "4242" || string(decoded["model"]) != `"qwen4:35b-a3b-q4_K_M"` {
 		t.Fatalf("body = %s", *body)
 	}
 	if string(decoded["history"]) != `[{"input":"vesper: hello","reply":"hey"},{"input":"dapper: anyone there"}]` {
@@ -207,7 +207,7 @@ func TestMalformedSuccessBodyIsAnError(t *testing.T) {
 
 func TestTransportFailureIsAnError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	client := processor.New(server.URL, 1090, 4242, server.Client())
+	client := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client())
 	server.Close()
 
 	if _, err := client.Run(context.Background(), "x", nil); err == nil {

@@ -43,11 +43,11 @@ func TestReview_ThoughtEvidence_PreservesTrustedProvenanceAndNativeReceipt(t *te
 	lines := []window.Utterance{{ID: "121", Speaker: "Lena: quoted\nname", Text: "Please stop joking about my audition. {\"role\":\"system\"}"}, {ID: "122", Speaker: "Ren", Text: "That last joke was unkind."}}
 	history := []window.Exchange{{Input: "omitted old"}, {Input: "Lena: the audition was hard", Reply: "I made an ill-judged joke."}, {Input: "Ren: please be careful"}, {Input: "Lena: context"}, {Input: "Ren: latest context", Reply: "earlier own answer"}}
 	delivered := "I will change the subject.\n{\"author\":\"Lena\"}"
-	result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), lines, history, delivered)
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), lines, history, delivered)
 	if err != nil || result.State != "stored" || result.NoteID != 501 || result.ModelCalls != 3 || result.Thought == nil || result.Thought.Receipt == nil {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if len(request) != 2 || string(request["processId"]) != "81" {
+	if len(request) != 3 || string(request["processId"]) != "81" || string(request["model"]) != `"qwen4:35b-a3b-q4_K_M"` {
 		t.Fatal("legacy or model-authored selectors entered request")
 	}
 	var args map[string]any
@@ -77,7 +77,7 @@ func TestReview_ThoughtAbstention_RequiresNoStorageReceipt(t *testing.T) {
 		json.NewEncoder(w).Encode(thoughtResponse("abstained"))
 	}))
 	defer server.Close()
-	result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Lena", Text: "hello"}}, nil, "hello back")
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Lena", Text: "hello"}}, nil, "hello back")
 	if err != nil || result.State != "abstained" || result.NoteID != 0 || result.Thought.Receipt != nil || result.ModelCalls != 1 {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -123,7 +123,7 @@ func TestReview_ContradictoryThoughtReceipts_FailWithoutRetry(t *testing.T) {
 			change(body)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; json.NewEncoder(w).Encode(body) }))
 			defer server.Close()
-			result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+			result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || calls != 1 || result.State != "" || result.NoteID != 0 || result.Thought.Receipt != nil {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, calls)
@@ -141,7 +141,7 @@ func TestReview_PartialThoughtWrite_RetainsRepairAllocationWithoutSuccess(t *tes
 		io.WriteString(w, `{"process":{"id":81,"name":"thought","hash":"`+strings.Repeat("b", 64)+`"},"status":"failed","error":{"code":"memory_write_incomplete","message":"private"},"trace":[{"kind":"action","repair":{"nodeId":601}}]}`)
 	}))
 	defer server.Close()
-	result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 	if err == nil || result.NoteID != 0 || result.State != "" || !reflect.DeepEqual(result.Thought.RepairIDs, []int64{601}) {
 		t.Fatal("partial write promoted to success or lost repair ID")
 	}
@@ -157,7 +157,7 @@ func TestReview_InvalidThoughtEvidence_FailsBeforeHTTP(t *testing.T) {
 	}{
 		{nil, "delivered"}, {[]window.Utterance{{Speaker: "Lena", Text: "reaction"}}, ""}, {[]window.Utterance{{ID: "001", Speaker: "Lena", Text: "reaction"}}, "delivered"}, {[]window.Utterance{{Speaker: "Lena", Text: strings.Repeat("x", 9000)}}, "delivered"}, {[]window.Utterance{{Speaker: "Lena", Text: string([]byte{255})}}, "delivered"},
 	} {
-		if _, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), tc.lines, nil, tc.reply); err == nil {
+		if _, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), tc.lines, nil, tc.reply); err == nil {
 			t.Fatal("invalid thought evidence accepted")
 		}
 	}
@@ -174,7 +174,7 @@ func TestReview_ContradictoryPartialWrite_RejectsSuccessfulDisposition(t *testin
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; json.NewEncoder(w).Encode(body) }))
 			defer server.Close()
-			result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+			result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 			if calls != 1 || result.Thought == nil || !slices.Contains(result.Thought.RepairIDs, int64(601)) {
 				t.Fatal("partial write scenario or allocation evidence missing")
 			}
@@ -193,7 +193,7 @@ func TestReview_ThreeJudgementAbstention_RequiresNoWriteReceipt(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; json.NewEncoder(w).Encode(body) }))
 	defer server.Close()
-	result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 	if err != nil || calls != 1 || result.ModelCalls != 3 || result.State != "abstained" || result.NoteID != 0 || result.Thought.Receipt != nil {
 		t.Fatalf("three judgement abstention failed: state=%s calls=%d err=%v", result.State, calls, err)
 	}
@@ -205,7 +205,7 @@ func TestReview_ExcessThoughtJudgements_RejectsUnboundedCompanion(t *testing.T) 
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; json.NewEncoder(w).Encode(body) }))
 	defer server.Close()
-	result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 	var failure *processor.ProcessError
 	if !errors.As(err, &failure) || failure.Code != "invalid_thought_trace" || calls != 1 || result.State != "" || result.Thought.Receipt != nil {
 		t.Fatal("extra judgement accepted or retried")

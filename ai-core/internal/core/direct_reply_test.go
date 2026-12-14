@@ -37,7 +37,7 @@ func TestTurn_IntermediateFailure_RecoversWithOriginalAdmissions(t *testing.T) {
 	now := time.Now()
 	sink := &processSink{}
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Ada", Text: "Gangolf, der korrigierte Plan gilt.", Time: now}}, now)
 	c.turn(context.Background(), key)
 	if len(requests) != 2 {
@@ -102,7 +102,7 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 				now := time.Now()
 				key := window.Key{Service: "Twitch", Channel: "101"}
 				sink := &processSink{}
-				c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+				c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 				c.memoryJobs = make(chan memoryJob, 1)
 				c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Ada", Text: "Der ursprüngliche Vorschlag gilt.", Time: now.Add(-time.Minute)}}, now)
 				c.windows.RecordReply(c.windows.Take(key), "Schon besprochen.", "", false, now, now)
@@ -112,7 +112,7 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 					t.Fatalf("bounded identical recovery failed: %d requests", len(requests))
 				}
 				args := requests[0]["arguments"].(map[string]any)
-				if len(args) != 3 || args["persona"] != float64(92) || args["message"] != "Bea: Gangolf, was gilt?" || requests[0]["processId"] != float64(81) {
+				if len(args) != 3 || args["persona"] != float64(92) || args["message"] != "Bea: Gangolf, was gilt?" || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
 					t.Fatal("original request ABI or selector changed")
 				}
 				want := SafeFallback

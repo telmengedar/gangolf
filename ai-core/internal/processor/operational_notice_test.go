@@ -49,7 +49,7 @@ func TestModelHistory_OperationalNoticesOmittedWithoutChangingEvidence(t *testin
 			defer server.Close()
 			message := "User deliberately quoted: " + processor.SafeFallback
 			if mode == "chat" {
-				result, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(context.Background(), message, history)
+				result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), message, history)
 				if err != nil || result.Reply != "useful answer" {
 					t.Fatalf("actual chat failed: %v", err)
 				}
@@ -57,7 +57,7 @@ func TestModelHistory_OperationalNoticesOmittedWithoutChangingEvidence(t *testin
 					t.Fatal("current user quote filtered")
 				}
 			} else {
-				result, err := processor.NewThoughtProcess(server.URL, 81, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: message}}, history, "current ordinary delivered answer")
+				result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: message}}, history, "current ordinary delivered answer")
 				if err != nil || result.State != "abstained" {
 					t.Fatalf("actual thought failed: %v", err)
 				}

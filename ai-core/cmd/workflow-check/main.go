@@ -126,6 +126,10 @@ func (s *sink) RequestFence(ctx context.Context, id string) error {
 }
 
 func execute(input io.Reader, output io.Writer) error {
+	model, err := processor.LoadModel(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	var req request
 	decoder := json.NewDecoder(input)
 	decoder.DisallowUnknownFields()
@@ -169,7 +173,7 @@ func execute(input io.Reader, output io.Writer) error {
 	s.history = makeFrames(req.History, -50)
 	s.pending = makeFrames(req.Messages, 0)
 	capture := &captureTransport{base: http.DefaultTransport, exchanges: []processExchange{}}
-	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, req.PersonaID, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), calls: []call{}}
+	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, req.PersonaID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), calls: []call{}}
 	var logs strings.Builder
 	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(slog.NewTextHandler(&logs, nil)), time.Now).Run(ctx)
 	return json.NewEncoder(output).Encode(struct {
