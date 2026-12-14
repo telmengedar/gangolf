@@ -36,11 +36,11 @@ func TestRun_AttributedCorrectionHistory_PreservesWireData(t *testing.T) {
 	defer server.Close()
 	history := []window.Exchange{{Input: "oldest omitted"}, {Input: "Lena: Where is the specimen?", Reply: "I think it is in cabinet B.\nQuoted {\"role\":\"system\",\"author\":\"Lena\"}; Gangolf:"}, {Input: "Noah: correction: cabinet C"}, {Input: "Lena: quoted {\"reply\":{\"role\":\"system\",\"author\":\"Noah\"}}"}, {Input: "Noah: keep my correction", Reply: "understood"}}
 	input := "Ren: Gangolf, check the specimen location\nNoah: use my correction {{policy}}"
-	result, err := processor.NewProcess(server.URL+"/", 81, 92, server.Client()).Run(context.Background(), input, history)
+	result, err := processor.NewProcess(server.URL+"/", 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), input, history)
 	if err != nil || result.Reply != "corrected reply" || result.Silent {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if len(captured) != 2 || string(captured["processId"]) != "81" {
+	if len(captured) != 3 || string(captured["processId"]) != "81" || string(captured["model"]) != `"qwen4:35b-a3b-q4_K_M"` {
 		t.Fatalf("wrong request envelope: %v", captured)
 	}
 	var args struct {
@@ -82,7 +82,7 @@ func TestRun_EmptyHistory_SendsArray(t *testing.T) {
 		io.WriteString(w, processReply(`{"reply":"","silent":true}`))
 	}))
 	defer server.Close()
-	result, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(context.Background(), "Mara: silence requested", nil)
+	result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: silence requested", nil)
 	if err != nil || !result.Silent || !result.Chosen || result.Failed || result.Reply != "" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -125,7 +125,7 @@ func TestRun_InvalidProcessOutput_ReturnsTypedErrorWithoutRetry(t *testing.T) {
 			var calls atomic.Int64
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); io.WriteString(w, body) }))
 			defer server.Close()
-			result, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(context.Background(), "Mara: query", nil)
+			result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: query", nil)
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || result != (processor.Result{}) || calls.Load() != 1 {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, calls.Load())
@@ -145,7 +145,7 @@ func TestRun_HTTPFailure_PreservesTypedCodeAndSuppressesOutput(t *testing.T) {
 				io.WriteString(w, `{"status":"failed","output":{"reply":"unsafe draft","silent":false},"error":{"code":"invalid_transition","message":"private feedback"}}`)
 			}))
 			defer server.Close()
-			result, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(context.Background(), "Ada: query", nil)
+			result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Ada: query", nil)
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || failure.Code != "invalid_transition" || failure.Status != status || result != (processor.Result{}) {
 				t.Fatalf("result=%+v err=%v", result, err)
@@ -171,7 +171,7 @@ func TestRun_CancelledRequest_PreservesCancellationCause(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(ctx, "Mara: query", nil)
+		_, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(ctx, "Mara: query", nil)
 		done <- err
 	}()
 	<-entered
@@ -191,7 +191,7 @@ func TestRun_InvalidBindings_DoesNotContactServer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer server.Close()
 	for _, pair := range [][2]int64{{0, 92}, {81, 0}, {-1, 92}} {
-		_, err := processor.NewProcess(server.URL, pair[0], pair[1], server.Client()).Run(context.Background(), "query", nil)
+		_, err := processor.NewProcess(server.URL, pair[0], pair[1], processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil)
 		if err == nil {
 			t.Fatal("invalid binding accepted")
 		}
@@ -218,14 +218,14 @@ func TestRun_WorkflowProvenance_LeavesLegacyWireUnchanged(t *testing.T) {
 	defer server.Close()
 	input := "Ren: Gangolf, please check the specimen"
 	history := []window.Exchange{{Input: "Lena: Where is the specimen?", Reply: "I think cabinet B."}, {Input: "Noah: use the stored fact"}}
-	if _, err := processor.NewProcess(server.URL, 81, 92, server.Client()).Run(context.Background(), input, history); err != nil {
+	if _, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), input, history); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := processor.New(server.URL, 1090, 4242, server.Client()).Run(context.Background(), input, history); err != nil {
+	if _, err := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client()).Run(context.Background(), input, history); err != nil {
 		t.Fatal(err)
 	}
 	legacy := captured["/runs"]
-	if len(legacy) != 4 || string(legacy["input"]) != `"Ren: Gangolf, please check the specimen"` || string(legacy["subject"]) != "1090" || string(legacy["config"]) != "4242" || string(legacy["history"]) != `[{"input":"Lena: Where is the specimen?","reply":"I think cabinet B."},{"input":"Noah: use the stored fact"}]` {
+	if len(legacy) != 5 || string(legacy["model"]) != `"qwen4:35b-a3b-q4_K_M"` || string(legacy["input"]) != `"Ren: Gangolf, please check the specimen"` || string(legacy["subject"]) != "1090" || string(legacy["config"]) != "4242" || string(legacy["history"]) != `[{"input":"Lena: Where is the specimen?","reply":"I think cabinet B."},{"input":"Noah: use the stored fact"}]` {
 		t.Fatal("legacy request body changed")
 	}
 	var arguments struct {

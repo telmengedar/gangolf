@@ -30,7 +30,7 @@ func TestTurn_ProcessFailureLogsSafeStageWithFallback(t *testing.T) {
 	var logs strings.Builder
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "PRIVATE-SPEAKER", Text: "Gangolf, PRIVATE-INPUT", Time: now}}, now)
 	if !c.turn(context.Background(), key) || calls != 2 {
 		t.Fatal("failed primary and secondary were not exercised exactly twice")
@@ -68,7 +68,7 @@ func TestTurn_RepeatFailureLogsSameSafeStage(t *testing.T) {
 	var logs strings.Builder
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "Gangolf, earlier", Time: now.Add(-time.Minute)}, {ID: "2", Key: key, Own: true, Text: "previous answer", Time: now.Add(-50 * time.Second)}}, now)
 	c.windows.MarkAllAnswered()
 	c.windows.Ingest([]window.Line{{ID: "3", Key: key, Speaker: "Mara", Text: "Gangolf, answer again", Time: now}}, now)
@@ -108,7 +108,7 @@ func TestTurn_InvalidFailureMetadataRemainsUnknownWithFallback(t *testing.T) {
 	var logs strings.Builder
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewJSONHandler(&logs, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "PRIVATE-SPEAKER", Text: "Gangolf, PRIVATE-INPUT", Time: now}}, now)
 	if !c.turn(context.Background(), key) || calls != 2 {
 		t.Fatal("invalid diagnostic scenario not exercised")

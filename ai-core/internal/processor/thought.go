@@ -37,11 +37,11 @@ type ThoughtMetadata struct {
 type ThoughtClient struct{ process *ProcessClient }
 
 // NewThoughtProcess binds the companion to the existing private review deadline.
-func NewThoughtProcess(base string, processID int64, client *http.Client) *ThoughtClient {
+func NewThoughtProcess(base string, processID int64, model string, client *http.Client) *ThoughtClient {
 	if client == nil {
 		client = &http.Client{Timeout: MemoryReviewTimeout}
 	}
-	return &ThoughtClient{process: NewProcess(base, processID, 0, client)}
+	return &ThoughtClient{process: NewProcess(base, processID, 0, model, client)}
 }
 
 // Review retains attributed evidence and accepts only a matching native persistence receipt.

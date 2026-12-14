@@ -19,6 +19,7 @@ type ProcessClient struct {
 	base      string
 	processID int64
 	personaID int64
+	model     string
 	http      *http.Client
 }
 
@@ -49,11 +50,11 @@ func (e *ProcessError) Error() string {
 func (e *ProcessError) Unwrap() error { return e.Cause }
 
 // NewProcess binds the chat workflow and its current, separately published policy.
-func NewProcess(base string, processID, personaID int64, client *http.Client) *ProcessClient {
+func NewProcess(base string, processID, personaID int64, model string, client *http.Client) *ProcessClient {
 	if client == nil {
 		client = &http.Client{Timeout: RunTimeout}
 	}
-	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, personaID: personaID, http: client}
+	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, personaID: personaID, model: model, http: client}
 }
 
 // Run retains attributed conversation as data and returns only declared final output.
@@ -85,6 +86,7 @@ func workflowHistory(history []window.Exchange) []workflowExchange {
 func (c *ProcessClient) requestProcess(ctx context.Context, arguments map[string]any) (int, []byte, error) {
 	encoded, err := json.Marshal(map[string]any{
 		"processId": c.processID,
+		"model":     c.model,
 		"arguments": arguments,
 	})
 	if err != nil {

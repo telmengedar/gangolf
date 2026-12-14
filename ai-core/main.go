@@ -44,11 +44,11 @@ func processors(cfg config) (core.Runner, core.MemoryReviewer) {
 	if cfg.processID > 0 {
 		var reviewer core.MemoryReviewer
 		if cfg.thoughtProcessID > 0 {
-			reviewer = processor.NewThoughtProcess(cfg.processorURL, cfg.thoughtProcessID, nil)
+			reviewer = processor.NewThoughtProcess(cfg.processorURL, cfg.thoughtProcessID, cfg.model, nil)
 		}
-		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.personaID, nil), reviewer
+		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.personaID, cfg.model, nil), reviewer
 	}
-	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, nil), processor.New(cfg.processorURL, cfg.subject, cfg.memoryConfig, &http.Client{Timeout: processor.MemoryReviewTimeout})
+	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), processor.New(cfg.processorURL, cfg.subject, cfg.memoryConfig, cfg.model, &http.Client{Timeout: processor.MemoryReviewTimeout})
 }
 
 func main() {

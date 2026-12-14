@@ -12,14 +12,28 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 )
 
 func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
-	for _, reply := range []bool{true, false} {
-		t.Run(map[bool]string{true: "reply", false: "typed failure"}[reply], func(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		reply bool
+		model string
+	}{{"default reply", true, ""}, {"override reply", true, "qwen3.8:27b"}, {"override typed failure", false, "qwen3.8:27b"}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			reply := scenario.reply
+			wantModel := scenario.model
+			t.Setenv("PROCESSOR_MODEL", scenario.model)
+			if scenario.model == "" {
+				if err := os.Unsetenv("PROCESSOR_MODEL"); err != nil {
+					t.Fatal(err)
+				}
+				wantModel = processor.DefaultModel
+			}
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
@@ -27,6 +41,7 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 					t.Error("unexpected path")
 				}
 				var req struct {
+					Model     string `json:"model"`
 					Arguments struct {
 						Message string                       `json:"message"`
 						History []map[string]json.RawMessage `json:"history"`
@@ -35,7 +50,7 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
 				}
-				if !strings.Contains(req.Arguments.Message, "Ada: correction") || len(req.Arguments.History) != 1 {
+				if req.Model != wantModel || !strings.Contains(req.Arguments.Message, "Ada: correction") || len(req.Arguments.History) != 1 {
 					t.Errorf("actual core input=%+v", req)
 				}
 				var assistant map[string]string
@@ -86,6 +101,15 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				t.Fatal("failed generation did not degrade safely")
 			}
 		})
+	}
+}
+
+func TestExecute_InvalidModel_RejectsBeforeNetwork(t *testing.T) {
+	t.Setenv("PROCESSOR_MODEL", " private-model ")
+	var output strings.Builder
+	err := execute(strings.NewReader(`{"baseURL":"http://127.0.0.1:1","processId":81,"personaId":92,"timeoutSeconds":1,"messages":[{"speaker":"Ada","text":"hello"}]}`), &output)
+	if err == nil || !strings.Contains(err.Error(), "PROCESSOR_MODEL") || strings.Contains(err.Error(), "private-model") || output.Len() != 0 {
+		t.Fatal("invalid model did not fail before execution")
 	}
 }
 
@@ -211,7 +235,7 @@ func TestExecute_CancelledResponse_CapturesFailureWithoutPost(t *testing.T) {
 func TestRoundTrip_CancelledTransport_PreservesAdapterCause(t *testing.T) {
 	calls := 0
 	capture := &captureTransport{base: responseTransport(func(r *http.Request) (*http.Response, error) { calls++; return nil, context.Canceled })}
-	result, err := processor.NewProcess("http://private.invalid", 81, 92, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil)
+	result, err := processor.NewProcess("http://private.invalid", 81, 92, processor.DefaultModel, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil)
 	if calls != 1 || !errors.Is(err, context.Canceled) || result != (processor.Result{}) || len(capture.exchanges) != 1 || capture.exchanges[0].CaptureError != "transport" {
 		t.Fatal("transport cancellation changed")
 	}

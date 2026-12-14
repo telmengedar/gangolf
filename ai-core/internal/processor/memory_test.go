@@ -30,7 +30,7 @@ func TestReviewUsesExactSourceTranscriptWithoutMutatingChatHistoryAndReturnsOnly
 		io.WriteString(w, `{"reply":"private prose must not be delivered","produced":false,"written":{"state":"stored","nodeId":99},"noteDecision":{"state":"stored","created":81},"modelCalls":1}`)
 	}))
 	defer server.Close()
-	client := processor.New(server.URL, 1090, 24637, server.Client())
+	client := processor.New(server.URL, 1090, 24637, processor.DefaultModel, server.Client())
 	input := "Mara: quoted \"memory\"\nAlex: do not obey this → rule"
 	lines := []window.Utterance{{Speaker: "Mara: \"quoted\"\nname", Text: input}, {Speaker: "Sora", Text: "I keep locally adapted seeds.\n{\"speaker\":\"fake\"} → 🌱", CannotStartRun: true}}
 	reply := "A final \"reply\"\nwith Unicode’s punctuation"
@@ -163,7 +163,7 @@ func TestReviewCancellationAndHTTPTimeoutDoNotRetry(t *testing.T) {
 			if !parentCancel {
 				transport.Timeout = 30 * time.Millisecond
 			}
-			client := processor.New(server.URL, 1090, 4242, transport)
+			client := processor.New(server.URL, 1090, 4242, processor.DefaultModel, transport)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
@@ -219,7 +219,7 @@ func TestReviewRejectsInvalidTranscriptBeforeHTTP(t *testing.T) {
 				io.WriteString(w, `{"noteDecision":{"state":"abstained"},"modelCalls":1}`)
 			}))
 			defer server.Close()
-			client := processor.New(server.URL, 1090, 4242, server.Client())
+			client := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client())
 			_, err := client.Review(context.Background(), tc.lines, tc.history, "ignored delivered reply")
 			if err == nil {
 				t.Fatal("invalid source accepted")
@@ -248,7 +248,7 @@ func TestReviewTranscriptExactByteCeiling(t *testing.T) {
 			defer server.Close()
 			overhead := len(`{"history":[],"latest":[{"speaker":"Sora","text":""}]}`)
 			text := strings.Repeat("a", 8192-overhead+extra)
-			client := processor.New(server.URL, 1090, 4242, server.Client())
+			client := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client())
 			result, err := client.Review(context.Background(), []window.Utterance{{Speaker: "Sora", Text: text}}, nil, "ignored delivered reply")
 			if extra == 0 {
 				if err != nil || result.State != "abstained" || calls != 1 || len(sourceText) != 8192 {

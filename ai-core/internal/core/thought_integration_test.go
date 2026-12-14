@@ -45,7 +45,7 @@ func TestEventRun_ThoughtFailure_PreservesDeliveredChatWithoutRetry(t *testing.T
 		}
 	}))
 	defer server.Close()
-	f := newLiveRig(t, processor.NewProcess(server.URL, 81, 92, server.Client()), processor.NewThoughtProcess(server.URL, 82, server.Client()))
+	f := newLiveRig(t, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()))
 	f.push(t, "message.created", liveRow("1", "please stop that joke"))
 	select {
 	case <-thoughtSeen:
@@ -70,7 +70,7 @@ func TestReview_CancelledThought_DoesNotRetryOrProduceReceipt(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result, err := processor.NewThoughtProcess(server.URL, 82, server.Client()).Review(ctx, []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+	result, err := processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()).Review(ctx, []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
 	if !errors.Is(err, context.Canceled) || calls.Load() != 0 || result.NoteID != 0 || result.State != "" {
 		t.Fatal("canceled review reached HTTP, retried or produced success")
 	}

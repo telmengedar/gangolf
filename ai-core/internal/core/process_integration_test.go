@@ -83,7 +83,7 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 			var logs strings.Builder
 			now := time.Now()
 			key := window.Key{Service: "Twitch", Channel: "101"}
-			c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(&logs, nil)), func() time.Time { return now })
+			c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(&logs, nil)), func() time.Time { return now })
 			c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "Ada lives in Bonn", Time: now.Add(-time.Minute)}, {ID: "2", Key: key, Own: true, Speaker: "GangolfBot", Text: "previous reply", Time: now.Add(-50 * time.Second)}}, now)
 			c.windows.MarkAllAnswered()
 			c.windows.Ingest([]window.Line{{ID: "3", Key: key, Speaker: "Ada", Text: "correction: I live in Köln", Time: now.Add(-4 * time.Second)}, {ID: "4", Key: key, Speaker: "Mara", Text: "Gangolf, where does Ada live?", Time: now.Add(-3 * time.Second)}}, now)
@@ -142,7 +142,7 @@ func TestTurn_CancelledProcess_ForbidsDelivery(t *testing.T) {
 	sink := &processSink{}
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "Gangolf, answer me", Time: now.Add(-3 * time.Second)}}, now)
 	c.turn(ctx, key)
 	if calls != 1 || ctx.Err() == nil {
@@ -172,7 +172,7 @@ func TestTurn_AcceptedPostCancellation_RetainsReply(t *testing.T) {
 			}
 			now := time.Now()
 			key := window.Key{Service: "Twitch", Channel: "101"}
-			c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+			c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 			c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "first", Time: now}}, now)
 			c.turn(ctx, key)
 			if ctx.Err() == nil || len(sink.posts) != 1 {
@@ -207,7 +207,7 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 	sink := &processSink{}
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{
 		{ID: "1", Key: key, Speaker: "Ada", Text: "previous failure question", Time: now.Add(-time.Minute)},
 		{ID: "2", Key: key, Own: true, Speaker: "GangolfBot", Text: SafeFallback, Time: now.Add(-50 * time.Second)},

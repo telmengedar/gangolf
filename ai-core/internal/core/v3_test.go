@@ -104,7 +104,7 @@ func v3RoundTrip(t *testing.T, restart, irc bool) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	makeCore := func() *core.Core {
-		return core.New(core.Config{Routes: selfRoutes(window.Key{Service: "Twitch", Channel: "123"}), BotName: "GangolfBot"}, messages.New(api.URL+"/api", "sentinel-key", "99", api.Client(), logger), processor.New(proc.URL, 42, 77, proc.Client()), logger, func() time.Time { return clock })
+		return core.New(core.Config{Routes: selfRoutes(window.Key{Service: "Twitch", Channel: "123"}), BotName: "GangolfBot"}, messages.New(api.URL+"/api", "sentinel-key", "99", api.Client(), logger), processor.New(proc.URL, 42, 77, processor.DefaultModel, proc.Client()), logger, func() time.Time { return clock })
 	}
 	c := makeCore()
 	if err := c.Bootstrap(context.Background()); err != nil {

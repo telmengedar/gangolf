@@ -25,7 +25,7 @@ func TestMemoryJobFreezesTrustedUtterancesAndHistoryBeforeDispatch(t *testing.T)
 		io.WriteString(w, `{"noteDecision":{"state":"abstained"},"modelCalls":1}`)
 	}))
 	defer server.Close()
-	c := New(Config{MemoryReviewer: processor.New(server.URL, 1090, 4242, server.Client())}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
+	c := New(Config{MemoryReviewer: processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client())}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 	c.memoryJobs = make(chan memoryJob, 1)
 	batch := window.Batch{
 		Input:   "Sora: I keep locally adapted seeds.",
