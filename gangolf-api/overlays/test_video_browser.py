@@ -25,6 +25,7 @@ window.YT={PlayerState:{PLAYING:1,ENDED:0},Player:function(id,options){
   p.getCurrentTime=()=>p.time;p.stopVideo=()=>{};
   p.destroy=()=>{p.destroyed=true};
   p.end=()=>options.events.onStateChange({data:0});
+  p.finishNatural=()=>{if(options.playerVars.loop===0)p.end();else p.time=0;};
   p.error=()=>options.events.onError({data:153});
   p.block=()=>options.events.onAutoplayBlocked();
   p.playVideo=()=>options.events.onStateChange({data:1});
@@ -362,6 +363,32 @@ class VideoBrowserTests(unittest.TestCase):
         current.evaluate('fixturePlayer.block()')
         self.page.get_by_role('button', name='Skip video').click()
         self.player(3)
+
+    def test_explicit_no_loop_ends_natural_video_instead_of_provider_replay(self):
+        event = self.event(1)
+        event['data']['clip'].update(remoteVideoId='u_0y0sge2kE', startSeconds=None, endSeconds=None)
+        self.emit(event)
+        frame = self.player(0)
+        self.assertEqual(frame.evaluate('fixturePlayer.loads'), [{'videoId': 'u_0y0sge2kE', 'startSeconds': 0}])
+        frame.evaluate('fixturePlayer.time=5.944583967575073')
+        self.assertEqual(frame.evaluate('fixturePlayer.time'), 5.944583967575073)
+        frame.evaluate('fixturePlayer.finishNatural()')
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.locator('iframe').count(), 0)
+
+    def test_natural_end_after_blocked_start_still_removes_frame(self):
+        self.mode = 'blocked'
+        event = self.event(1)
+        event['data']['clip'].update(startSeconds=None, endSeconds=None)
+        self.emit(event)
+        frame = self.player(0)
+        frame.get_by_role('button', name='Start playback').wait_for(state='visible')
+        frame.get_by_role('button', name='Start playback').click()
+        self.page.wait_for_function("()=>document.getElementById('status').hidden")
+        self.assertEqual(frame.evaluate('fixturePlayer.loads'), [{'videoId': 'M7lc1UVf-VE', 'startSeconds': 0}])
+        frame.evaluate('fixturePlayer.end()')
+        self.page.wait_for_timeout(100)
+        self.assertEqual(self.page.locator('iframe').count(), 0)
 
     def test_disconnect_stops_current_drops_queue_and_reconnects_empty(self):
         self.emit(self.event(1))

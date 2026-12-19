@@ -21,7 +21,7 @@
     if (player || !sdkReady || !clip) return;
     player = new YT.Player('provider', {
       width: '100%', height: '100%', videoId: clip.remoteVideoId,
-      playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, origin: location.origin },
+      playerVars: { autoplay: 1, loop: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, origin: location.origin },
       events: {
         onReady: event => {
           event.target.unMute(); event.target.setVolume(100);
