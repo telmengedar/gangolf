@@ -269,12 +269,14 @@ func (g *graph) queryResourceItem(ctx context.Context, kind, name string, owner,
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			size := 24
-			for _, n := range result {
-				size += referenceNodeBytes(n)
-			}
-			if memo != nil && memo.admit(key, size) {
-				memo.nodes[key] = result
+			if memo != nil && (kind != "message" || name != "" || id > 0) {
+				size := 24
+				for _, n := range result {
+					size += referenceNodeBytes(n)
+				}
+				if memo.admit(key, size) {
+					memo.nodes[key] = result
+				}
 			}
 			return result, nil
 		}
