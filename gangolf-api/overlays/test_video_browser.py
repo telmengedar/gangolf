@@ -20,9 +20,9 @@ for (const [name,read] of Object.entries({location:()=>parent.location.href,docu
 window.fixtureIncoming=[];
 window.addEventListener('message',e=>fixtureIncoming.push(e.data));
 window.YT={PlayerState:{PLAYING:1,ENDED:0},Player:function(id,options){
-  const p=this;window.fixturePlayer=p;p.loads=[];p.time=0;p.destroyed=false;
+  const p=this;window.fixturePlayer=p;p.loads=[];p.time=0;p.duration=0;p.destroyed=false;
   p.unMute=()=>{p.audible=true};p.setVolume=v=>{p.volume=v};
-  p.getCurrentTime=()=>p.time;p.stopVideo=()=>{};
+  p.getCurrentTime=()=>p.time;p.getDuration=()=>p.duration;p.stopVideo=()=>{};
   p.destroy=()=>{p.destroyed=true};
   p.end=()=>options.events.onStateChange({data:0});
   p.finishNatural=()=>{if(options.playerVars.loop===0)p.end();else p.time=0;};
@@ -374,6 +374,35 @@ class VideoBrowserTests(unittest.TestCase):
         self.assertEqual(frame.evaluate('fixturePlayer.time'), 5.944583967575073)
         frame.evaluate('fixturePlayer.finishNatural()')
         self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.locator('iframe').count(), 0)
+
+    def test_provider_rewinds_despite_loop_zero_are_stopped(self):
+        event = self.event(1)
+        event['data']['clip'].update(remoteVideoId='u_0y0sge2kE', startSeconds=None, endSeconds=None)
+        self.emit(event)
+        frame = self.player(0)
+        self.assertEqual(frame.evaluate('fixturePlayer.loads'), [{'videoId': 'u_0y0sge2kE', 'startSeconds': 0}])
+        frame.evaluate('fixturePlayer.duration=6.041;fixturePlayer.time=5.944583967575073')
+        self.page.wait_for_timeout(300)
+        self.assertEqual(frame.evaluate('fixturePlayer.time'), 5.944583967575073)
+        frame.evaluate('fixturePlayer.time=0')
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.locator('iframe').count(), 0)
+
+    def test_buffering_and_unknown_duration_do_not_complete_natural_video(self):
+        event = self.event(1)
+        event['data']['clip'].update(startSeconds=None, endSeconds=None)
+        self.emit(event)
+        frame = self.player(0)
+        for duration, before, after in [(0, 5.94, 0), (6.041, 2, 0), (6.041, 5.94, 5.8), (float('inf'), 5.94, 0)]:
+            frame.evaluate('([duration,time])=>{fixturePlayer.duration=duration;fixturePlayer.time=time}', [duration, before])
+            self.page.wait_for_timeout(300)
+            frame.evaluate('(time)=>fixturePlayer.time=time', after)
+            self.page.wait_for_timeout(300)
+            self.assertEqual(self.page.locator('iframe').count(), 1)
+            self.assertEqual(frame.evaluate('fixturePlayer.time'), after)
+        frame.evaluate('fixturePlayer.end()')
+        self.page.wait_for_timeout(100)
         self.assertEqual(self.page.locator('iframe').count(), 0)
 
     def test_natural_end_after_blocked_start_still_removes_frame(self):

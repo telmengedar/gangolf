@@ -26,8 +26,19 @@
         onReady: event => {
           event.target.unMute(); event.target.setVolume(100);
           event.target.loadVideoById({ videoId: clip.remoteVideoId, startSeconds: clip.startSeconds ?? 0, ...(clip.endSeconds === null ? {} : { endSeconds: clip.endSeconds }) });
+          let previousTime;
           ticker = setInterval(() => {
-            if (clip.endSeconds !== null && player && player.getCurrentTime() >= clip.endSeconds) { player.stopVideo(); report('ended'); }
+            if (!player) return;
+            const time = player.getCurrentTime();
+            const duration = player.getDuration();
+            const margin = Math.min(1, duration / 4);
+            const replayed = clip.endSeconds === null && Number.isFinite(duration) && duration > 0 &&
+              Number.isFinite(time) && previousTime >= duration - margin && time <= margin &&
+              previousTime - time > duration / 2;
+            if (clip.endSeconds !== null && time >= clip.endSeconds || replayed) {
+              clearInterval(ticker); player.stopVideo(); report('ended');
+            }
+            previousTime = time;
           }, 250);
         },
         onStateChange: event => {
