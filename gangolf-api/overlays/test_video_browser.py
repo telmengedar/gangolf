@@ -389,21 +389,46 @@ class VideoBrowserTests(unittest.TestCase):
         self.page.wait_for_timeout(300)
         self.assertEqual(self.page.locator('iframe').count(), 0)
 
-    def test_buffering_and_unknown_duration_do_not_complete_natural_video(self):
+    def test_rewinds_missing_one_replay_condition_do_not_complete_natural_video(self):
         event = self.event(1)
         event['data']['clip'].update(startSeconds=None, endSeconds=None)
         self.emit(event)
         frame = self.player(0)
-        for duration, before, after in [(0, 5.94, 0), (6.041, 2, 0), (6.041, 5.94, 5.8), (float('inf'), 5.94, 0)]:
-            frame.evaluate('([duration,time])=>{fixturePlayer.duration=duration;fixturePlayer.time=time}', [duration, before])
-            self.page.wait_for_timeout(300)
-            frame.evaluate('(time)=>fixturePlayer.time=time', after)
-            self.page.wait_for_timeout(300)
-            self.assertEqual(self.page.locator('iframe').count(), 1)
-            self.assertEqual(frame.evaluate('fixturePlayer.time'), after)
+        cases = {
+            'unknown duration': (0, 5.94, 0),
+            'infinite duration': (float('inf'), 5.94, 0),
+            'start outside the tail window': (6.041, 4.0, 0),
+            'end outside the head window': (6.041, 5.94, 2.0),
+            'short clip tail window is a quarter of the duration': (2, 1.2, 0.1),
+            'long clip tail window is capped at one second': (10, 8.6, 0),
+            'jitter near the tail': (6.041, 5.94, 5.8),
+        }
+        for name, (duration, before, after) in cases.items():
+            with self.subTest(name):
+                frame.evaluate('([duration,time])=>{fixturePlayer.duration=duration;fixturePlayer.time=time}', [duration, before])
+                self.page.wait_for_timeout(300)
+                frame.evaluate('(time)=>fixturePlayer.time=time', after)
+                self.page.wait_for_timeout(300)
+                self.assertEqual(self.page.locator('iframe').count(), 1)
+                self.assertEqual(frame.evaluate('fixturePlayer.time'), after)
         frame.evaluate('fixturePlayer.end()')
         self.page.wait_for_timeout(100)
         self.assertEqual(self.page.locator('iframe').count(), 0)
+
+    def test_rewind_windows_scale_down_for_short_clips_and_cap_for_long_clips(self):
+        cases = {'short clip': (2, 1.6, 0.1), 'long clip': (10, 9.5, 0.5)}
+        for number, (name, (duration, before, after)) in enumerate(cases.items(), 1):
+            with self.subTest(name):
+                event = self.event(number)
+                event['data']['clip'].update(startSeconds=None, endSeconds=None)
+                self.emit(event)
+                frame = self.player(0)
+                frame.evaluate('([duration,time])=>{fixturePlayer.duration=duration;fixturePlayer.time=time}', [duration, before])
+                self.page.wait_for_timeout(300)
+                self.assertEqual(self.page.locator('iframe').count(), 1)
+                frame.evaluate('(time)=>fixturePlayer.time=time', after)
+                self.page.wait_for_timeout(300)
+                self.assertEqual(self.page.locator('iframe').count(), 0)
 
     def test_natural_end_after_blocked_start_still_removes_frame(self):
         self.mode = 'blocked'
