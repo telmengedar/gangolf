@@ -65,7 +65,7 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				io.WriteString(w, `{"process":{"id":81,"name":"private","hash":"`+strings.Repeat("a", 64)+`"},"status":"completed","output":{"reply":"Gangolf: corrected answer","silent":false},"trace":[{"key":"check_draft","outcome":"ACCEPT","private":"CAPTURE_ONLY"}]}`)
 			}))
 			defer server.Close()
-			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, PersonaID: 92, TimeoutSeconds: 10, History: []line{{Speaker: "Mara", Text: "old fact"}, {Speaker: "GangolfBot", Text: "old reply", Own: true}}, Messages: []line{{Speaker: "Ada", Text: "correction: current fact"}}})
+			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 10, History: []line{{Speaker: "Mara", Text: "old fact"}, {Speaker: "GangolfBot", Text: "old reply", Own: true}}, Messages: []line{{Speaker: "Ada", Text: "correction: current fact"}}})
 			var out strings.Builder
 			if err := execute(strings.NewReader(string(input)), &out); err != nil {
 				t.Fatal(err)
@@ -170,7 +170,7 @@ func TestExecute_CapturedMalformedOrOversizedResponse_DegradesAfterOneRecovery(t
 				io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, PersonaID: 92, TimeoutSeconds: 10, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
+			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 10, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
 			var out strings.Builder
 			if err := execute(bytes.NewReader(input), &out); err != nil {
 				t.Fatal(err)
@@ -215,7 +215,7 @@ func TestExecute_CancelledResponse_CapturesFailureWithoutPost(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, PersonaID: 92, TimeoutSeconds: 3, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
+	input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 3, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
 	var out strings.Builder
 	if err := execute(bytes.NewReader(input), &out); err != nil {
 		t.Fatal(err)

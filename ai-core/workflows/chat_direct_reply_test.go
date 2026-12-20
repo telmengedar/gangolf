@@ -53,7 +53,14 @@ func TestDirectChat_LinearPath_RequiresOnlyOneToolFreeCompletion(t *testing.T) {
 }
 
 func TestDirectChat_OriginalContextAndPins_PreservesAuthorityAndClosedMembership(t *testing.T) {
-	b := readNativeCandidate(t, "chat-direct-reply-candidate.json")
+	for _, name := range []string{"chat-direct-reply-candidate.json", "chat-grounding-candidate.json"} {
+		t.Run(name, func(t *testing.T) { assertDirectChatPins(t, name) })
+	}
+}
+
+func assertDirectChatPins(t *testing.T, name string) {
+	t.Helper()
+	b := readNativeCandidate(t, name)
 	source := readNativeCandidate(t, "chat-direct-reply-source.json")
 	root := nativeBody(t, b.Roots["900551500001"].Content)
 	oldRoot := nativeBody(t, source.Roots["153229"].Content)
