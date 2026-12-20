@@ -25,12 +25,13 @@ type ThoughtReceipt struct {
 
 // ThoughtMetadata correlates one private worker request with its observed persistence outcome.
 type ThoughtMetadata struct {
-	ProcessID   int64
-	ProcessHash string
-	InputHash   string
-	SourceIDs   []string
-	Receipt     *ThoughtReceipt
-	RepairIDs   []int64
+	ProcessID    int64
+	ProcessHash  string
+	InputHash    string
+	SourceIDs    []string
+	Receipt      *ThoughtReceipt
+	RepairIDs    []int64
+	TerminalStep string
 }
 
 // ThoughtClient invokes an explicitly selected companion process after delivery.
@@ -109,6 +110,7 @@ func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, hi
 	var traces []struct {
 		Ordinal  int              `json:"ordinal"`
 		StepID   int64            `json:"stepId"`
+		Key      string           `json:"key"`
 		Kind     string           `json:"kind"`
 		Receipts []ThoughtReceipt `json:"receipts"`
 		Repair   *struct {
@@ -117,6 +119,9 @@ func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, hi
 	}
 	if json.Unmarshal(raw["trace"], &traces) != nil || len(traces) > 32 {
 		return result, &ProcessError{Code: "invalid_thought_trace", Status: status}
+	}
+	if len(traces) > 0 {
+		metadata.TerminalStep = traces[len(traces)-1].Key
 	}
 	partialWrite := false
 	for _, trace := range traces {

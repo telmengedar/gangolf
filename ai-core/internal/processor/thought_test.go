@@ -211,3 +211,37 @@ func TestReview_ExcessThoughtJudgements_RejectsUnboundedCompanion(t *testing.T) 
 		t.Fatal("extra judgement accepted or retried")
 	}
 }
+
+func TestReview_TerminalStep_IsTheKeyOfTheLastTrace(t *testing.T) {
+	receipt := map[string]any{"operation": "memorize", "nodeId": float64(501), "contentHash": strings.Repeat("a", 64), "stepId": float64(91), "visit": float64(6)}
+	step := func(ordinal int, stepID int, key, kind string) map[string]any {
+		return map[string]any{"ordinal": ordinal, "stepId": stepID, "key": key, "kind": kind}
+	}
+	persist := step(6, 91, "persist_insight", "action")
+	persist["receipts"] = []any{receipt}
+	prefix := []any{step(1, 81, "prepare_insight_query", "judgement"), step(2, 82, "recall_thoughts", "action"), step(3, 83, "create_insight", "judgement"), step(4, 84, "screen_candidate", "code")}
+	cases := map[string]struct {
+		trace   []any
+		state   string
+		receipt any
+		calls   int
+		want    string
+	}{
+		"stored":    {append(slices.Clone(prefix), step(5, 85, "check_insight", "judgement"), persist, step(7, 92, "return_stored", "return")), "stored", receipt, 3, "return_stored"},
+		"abstained": {[]any{step(1, 81, "prepare_insight_query", "judgement"), step(2, 90, "return_abstained", "return")}, "abstained", map[string]any{}, 1, "return_abstained"},
+		"screened":  {append(slices.Clone(prefix), step(5, 93, "return_screened", "return")), "abstained", map[string]any{}, 2, "return_screened"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := thoughtResponse("abstained")
+			body["trace"] = tc.trace
+			body["output"].(map[string]any)["thought"] = map[string]any{"state": tc.state, "receipt": tc.receipt}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(body) }))
+			defer server.Close()
+			result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+			if err != nil || result.State != tc.state || result.ModelCalls != tc.calls || result.Thought.TerminalStep != tc.want {
+				t.Fatalf("state=%s calls=%d terminal=%q err=%v", result.State, result.ModelCalls, result.Thought.TerminalStep, err)
+			}
+		})
+	}
+}
