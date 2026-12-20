@@ -45,18 +45,19 @@ type liveRig struct {
 	submission atomic.Bool
 	clock      atomic.Int64
 	host       *httptest.Server
+	logs       *memoryLog
 	cancel     context.CancelFunc
 	done       chan struct{}
 }
 
 func newLiveRig(t *testing.T, runner core.Runner, reviewer core.MemoryReviewer) *liveRig {
 	t.Helper()
-	f := &liveRig{streams: make(map[string]chan string), ready: make(chan int64, 64), posted: make(chan struct{}, 8), done: make(chan struct{})}
+	f := &liveRig{streams: make(map[string]chan string), ready: make(chan int64, 64), posted: make(chan struct{}, 8), done: make(chan struct{}), logs: &memoryLog{}}
 	f.host = httptest.NewServer(http.HandlerFunc(f.serve))
 	client := messages.New(f.host.URL, "private.test-key", "900", f.host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
-	c := core.New(core.Config{Routes: selfRoutes(window.Key{Service: "Twitch", Channel: "101"}), BotName: "GangolfBot", MemoryReviewer: reviewer}, client, runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
+	c := core.New(core.Config{Routes: selfRoutes(window.Key{Service: "Twitch", Channel: "101"}, window.Key{Service: "Twitch", Channel: "202"}), BotName: "GangolfBot", MemoryReviewer: reviewer}, client, runner, slog.New(slog.NewTextHandler(f.logs, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
 	go func() { defer close(f.done); c.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
@@ -172,7 +173,30 @@ func (f *liveRig) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func liveRow(id, text string) map[string]any {
-	return map[string]any{"id": id, "service": "Twitch", "channel": "101", "time": time.Now().UTC().Format(time.RFC3339Nano), "source": map[string]string{"kind": "twitch", "transport": "irc"}, "user": map[string]string{"service": "Twitch", "serviceId": "700", "name": "Mara"}, "chunks": []map[string]any{{"type": 0, "data": text}}}
+	return liveRowAt("101", "700", id, text, time.Now())
+}
+func liveRowAt(channel, serviceID, id, text string, at time.Time) map[string]any {
+	return map[string]any{"id": id, "service": "Twitch", "channel": channel, "time": at.UTC().Format(time.RFC3339Nano), "source": map[string]string{"kind": "twitch", "transport": "irc"}, "user": map[string]string{"service": "Twitch", "serviceId": serviceID, "name": "Mara"}, "chunks": []map[string]any{{"type": 0, "data": text}}}
+}
+func (f *liveRig) keptLogs() []string {
+	var kept []string
+	for _, line := range strings.Split(f.logs.String(), "\n") {
+		if strings.Contains(line, "kept a line written during the run as context") {
+			kept = append(kept, line)
+		}
+	}
+	return kept
+}
+func blockFirstRun(release <-chan struct{}, calls chan<- call) eventRunner {
+	var runs atomic.Int64
+	return func(_ context.Context, input string, _ []window.Exchange) (processor.Result, error) {
+		calls <- call{input: input}
+		n := runs.Add(1)
+		if n == 1 {
+			<-release
+		}
+		return processor.Result{Reply: fmt.Sprintf("reply %d", n)}, nil
+	}
 }
 func (f *liveRig) push(t *testing.T, kind string, row map[string]any) {
 	t.Helper()
@@ -263,6 +287,189 @@ func TestEventRunClosingFenceConsumesInRunLinesAndHeldHTTPResponse(t *testing.T)
 	}
 	if !found || f.history.Load() != 1 {
 		t.Fatal("closing fence lost context or fetched history")
+	}
+}
+func TestEventRunClosingFenceKeepsDuringRunLineAsContextAndLogsItsId(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, eventRunner(func(_ context.Context, _ string, _ []window.Exchange) (processor.Result, error) {
+		calls <- call{}
+		<-release
+		return processor.Result{Reply: "reply"}, nil
+	}), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRow("2", "during blocked model"))
+	close(release)
+	f.waitFence(t, 2)
+	select {
+	case <-calls:
+		t.Fatal("a line written during the run started a follow-up run")
+	case <-time.After(2500 * time.Millisecond):
+	}
+	if !strings.Contains(f.logs.String(), "kept a line written during the run as context") || !strings.Contains(f.logs.String(), "id=2") {
+		t.Fatalf("logs = %s, want the consumed line id logged", f.logs.String())
+	}
+	if strings.Contains(f.logs.String(), "during blocked model") {
+		t.Fatalf("logs = %s, want no chat text", f.logs.String())
+	}
+}
+func TestEventRunClosingFenceConsumesEachInRunLineOnItsOwnAndLogsItsId(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRow("2", "first during"))
+	f.push(t, "message.created", liveRow("3", "second during"))
+	f.push(t, "message.created", liveRowAt("101", "900", "4", "bot echo", time.Now()))
+	close(release)
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRow("5", "after"))
+	if got := awaitLiveRun(t, calls); got.input != "Mara: after" {
+		t.Fatalf("second run input = %q, want only the line written after the run", got.input)
+	}
+	kept := f.keptLogs()
+	if len(kept) != 2 || !strings.HasSuffix(kept[0], "id=2") || !strings.HasSuffix(kept[1], "id=3") {
+		t.Fatalf("kept logs = %q, want one entry each for the two human lines", kept)
+	}
+	for _, line := range kept {
+		if !strings.Contains(line, "service=Twitch") || !strings.Contains(line, "channel=101") || strings.Contains(line, "Mara") || strings.Contains(line, "first during") || strings.Contains(line, "second during") {
+			t.Fatalf("kept log = %q, want service, channel and id only", line)
+		}
+	}
+}
+func TestEventRunClosingFenceNeverLogsTheBotEcho(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRowAt("101", "900", "2", "bot echo", time.Now()))
+	close(release)
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRow("3", "after"))
+	if got := awaitLiveRun(t, calls); got.input != "Mara: after" {
+		t.Fatalf("second run input = %q", got.input)
+	}
+	if kept := f.keptLogs(); len(kept) != 0 {
+		t.Fatalf("kept logs = %q, want none for the bot echo", kept)
+	}
+}
+func TestEventRunLineStampedBeforeTheRunButReadAfterItStartedIsKeptAsContext(t *testing.T) {
+	for _, skew := range []time.Duration{-3 * time.Second, 0, 3 * time.Second, 10 * time.Second} {
+		t.Run(skew.String(), func(t *testing.T) {
+			calls := make(chan call, 4)
+			release := make(chan struct{})
+			f := newLiveRig(t, blockFirstRun(release, calls), nil)
+			f.clock.Store(int64(skew))
+			f.push(t, "message.created", liveRow("1", "first trigger"))
+			awaitLiveRun(t, calls)
+			f.push(t, "message.created", liveRowAt("101", "700", "2", "stamped before", time.Now().Add(-time.Second)))
+			close(release)
+			f.waitFence(t, 2)
+			f.push(t, "message.created", liveRow("3", "after"))
+			if got := awaitLiveRun(t, calls); got.input != "Mara: after" {
+				t.Fatalf("second run input = %q, want the line read during the run kept as context", got.input)
+			}
+			if kept := f.keptLogs(); len(kept) != 1 || !strings.HasSuffix(kept[0], "id=2") {
+				t.Fatalf("kept logs = %q, want the line stamped before the run", kept)
+			}
+		})
+	}
+}
+func TestEventRunHistoryLoadedOnReconnectIsNotLoggedAsKeptDuringTheRun(t *testing.T) {
+	calls := make(chan call, 4)
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
+		calls <- call{input, history}
+		return processor.Result{Reply: "reply"}, nil
+	}), nil)
+	f.mu.Lock()
+	f.rows = []map[string]any{liveRowAt("101", "700", "1", "loaded history", time.Now())}
+	f.mu.Unlock()
+	f.mu.Lock()
+	f.streams[f.current] <- "disconnect"
+	f.mu.Unlock()
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRow("2", "after"))
+	got := awaitLiveRun(t, calls)
+	loaded := false
+	for _, exchange := range got.history {
+		loaded = loaded || strings.Contains(exchange.Input, "loaded history")
+	}
+	if !loaded || got.input != "Mara: after" {
+		t.Fatalf("input = %q history = %v, want the reconnect history as context and only the new line pending", got.input, got.history)
+	}
+	if kept := f.keptLogs(); len(kept) != 0 {
+		t.Fatalf("kept logs = %q, want none for history loaded on a reconnect", kept)
+	}
+}
+func TestEventRunEachTurnClosesOnlyItsOwnFence(t *testing.T) {
+	calls := make(chan call, 4)
+	releases := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	var runs atomic.Int64
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, _ []window.Exchange) (processor.Result, error) {
+		calls <- call{input: input}
+		n := runs.Add(1)
+		if n <= 2 {
+			<-releases[n-1]
+		}
+		return processor.Result{Reply: fmt.Sprintf("reply %d", n)}, nil
+	}), nil)
+	f.push(t, "message.created", liveRow("1", "trigger"))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRow("2", "during first"))
+	close(releases[0])
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRow("3", "between"))
+	if got := awaitLiveRun(t, calls); got.input != "Mara: between" {
+		t.Fatalf("second run input = %q, want only the line written after the first run", got.input)
+	}
+	f.push(t, "message.created", liveRow("4", "during second"))
+	close(releases[1])
+	f.waitFence(t, 3)
+	f.push(t, "message.created", liveRow("5", "last"))
+	if got := awaitLiveRun(t, calls); got.input != "Mara: last" {
+		t.Fatalf("third run input = %q, want only the line written after the second run", got.input)
+	}
+	kept := f.keptLogs()
+	if len(kept) != 2 || !strings.HasSuffix(kept[0], "id=2") || !strings.HasSuffix(kept[1], "id=4") {
+		t.Fatalf("kept logs = %q, want one entry per turn", kept)
+	}
+}
+func TestEventRunReDeliveredLineInTheClosingFenceIsNeitherConsumedTwiceNorLogged(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	row := liveRow("2", "during")
+	f.push(t, "message.created", row)
+	f.push(t, "message.updated", row)
+	close(release)
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRow("3", "after"))
+	if got := awaitLiveRun(t, calls); got.input != "Mara: after" {
+		t.Fatalf("second run input = %q", got.input)
+	}
+	if kept := f.keptLogs(); len(kept) != 1 || !strings.HasSuffix(kept[0], "id=2") {
+		t.Fatalf("kept logs = %q, want one entry for the re-delivered line", kept)
+	}
+}
+func TestEventRunLineOnAnotherChannelInTheClosingFenceStaysPending(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRowAt("202", "700", "2", "elsewhere", time.Now()))
+	close(release)
+	f.waitFence(t, 2)
+	if got := awaitLiveRun(t, calls); got.input != "Mara: elsewhere" {
+		t.Fatalf("second run input = %q, want the line of the other channel", got.input)
+	}
+	if kept := f.keptLogs(); len(kept) != 0 {
+		t.Fatalf("kept logs = %q, want none for a line on another channel", kept)
 	}
 }
 func TestEventRunOverflowCancelsLateModelWithoutPostOrPrivateReview(t *testing.T) {
