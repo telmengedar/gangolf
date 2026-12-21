@@ -65,7 +65,7 @@ func (c *Core) reviewMemory(ctx context.Context) {
 				if errors.As(err, &failure) {
 					fields = append(fields, "errorCode", failure.Code, "httpStatus", failure.Status)
 				}
-				fields = append(fields, "processID", info.ProcessID, "processHash", info.ProcessHash, "inputHash", info.InputHash, "sourceIDs", info.SourceIDs, "contentHash", receiptHash, "repairIDs", info.RepairIDs)
+				fields = append(fields, "processID", info.ProcessID, "processHash", info.ProcessHash, "inputHash", info.InputHash, "sourceIDs", info.SourceIDs, "contentHash", receiptHash, "repairIDs", info.RepairIDs, "terminalStep", info.TerminalStep)
 			}
 			c.log.Info("memory review finished", fields...)
 
