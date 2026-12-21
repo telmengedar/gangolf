@@ -36,8 +36,18 @@ func TestChatWorkflow_UserTemplateFrame(t *testing.T) {
 	if got := b.Members[plainTextUser].Content; got != userTemplateFrame {
 		t.Fatalf("user template = %q, want %q", got, userTemplateFrame)
 	}
-	if !reflect.DeepEqual(attempt1References(t, b, plainTextCompose, "prompt"), []int64{900551500005}) || !reflect.DeepEqual(attempt1References(t, b, plainTextCompose, "user-prompt"), []int64{900551500006}) {
+	if !reflect.DeepEqual(attempt1References(t, b, plainTextCompose, "prompt"), []int64{900551500005}) || !reflect.DeepEqual(attempt1References(t, b, plainTextCompose, "userPrompt"), []int64{900551500006}) {
 		t.Fatal("compose step does not reference the system and the user template")
+	}
+	for _, id := range []string{plainTextSystem, plainTextUser} {
+		if got := b.Members[id].Type; got != "process-prompt-template" {
+			t.Fatalf("member %s type = %q, want process-prompt-template", id, got)
+		}
+	}
+	for _, edge := range b.Links {
+		if strconv.FormatInt(edge.Source, 10) == plainTextUser && edge.LinkType != "Unidirectional" {
+			t.Fatalf("user template edge link type = %q, want Unidirectional", edge.LinkType)
+		}
 	}
 }
 

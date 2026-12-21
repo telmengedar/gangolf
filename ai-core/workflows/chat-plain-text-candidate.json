@@ -4,7 +4,7 @@
     "designNode": 44350,
     "expectedLinks": 3,
     "expectedRootMembers": 4,
-    "nativeValidation": "unverified; needs the processor user-message template capability (task 44349) and the final role name of the user template edge before any publication",
+    "nativeValidation": "unverified against a running processor: the userPrompt reference shape matches the processor user-template change (not merged or deployed); validate natively before any publication",
     "ownedNodeIds": [
       900551500001,
       900551500003,
@@ -31,7 +31,7 @@
       "targetId": 900551500003
     },
     {
-      "context": "{\"kind\":\"process-reference\",\"role\":\"user-prompt\"}",
+      "context": "{\"kind\":\"process-reference\",\"role\":\"userPrompt\"}",
       "linkType": "Unidirectional",
       "sourceId": 900551500006,
       "targetId": 900551500003
@@ -113,14 +113,14 @@
     "900551500001": {
       "access": "Read, Write",
       "bytes": 674,
-      "content": "{\"entry\":900551500003,\"inputs\":{\"addressees\":{\"type\":\"string\"},\"transcript\":{\"type\":\"string\"}},\"maxJudgements\":1,\"members\":[{\"id\":900551500003,\"sha256\":\"fd9806b6d9e8f01afa055e1d2983f000fb2c6e811c23b266779ef4562e18c5ce\"},{\"id\":900551500004,\"sha256\":\"8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3\"},{\"id\":900551500005,\"sha256\":\"47c5f01100424bd4af0cfd5b893eb0e277e0a63e460b1c6ef0defe892a5792ed\"},{\"id\":900551500006,\"sha256\":\"2d73d2ea149c8baf9062abb6a9d3e9caefbe807165b8fab22b3115a91858e52f\"}],\"outputs\":{\"reply\":{\"type\":\"string\"},\"silent\":{\"type\":\"boolean\"}},\"transitionsSha256\":\"49a95df73fd98e088f3ec890eba1a404b0590841b505a3c210bea7ca24c5c0d5\",\"version\":2}",
+      "content": "{\"entry\":900551500003,\"inputs\":{\"addressees\":{\"type\":\"string\"},\"transcript\":{\"type\":\"string\"}},\"maxJudgements\":1,\"members\":[{\"id\":900551500003,\"sha256\":\"fd9806b6d9e8f01afa055e1d2983f000fb2c6e811c23b266779ef4562e18c5ce\"},{\"id\":900551500004,\"sha256\":\"8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3\"},{\"id\":900551500005,\"sha256\":\"47c5f01100424bd4af0cfd5b893eb0e277e0a63e460b1c6ef0defe892a5792ed\"},{\"id\":900551500006,\"sha256\":\"2d73d2ea149c8baf9062abb6a9d3e9caefbe807165b8fab22b3115a91858e52f\"}],\"outputs\":{\"reply\":{\"type\":\"string\"},\"silent\":{\"type\":\"boolean\"}},\"transitionsSha256\":\"68d73127214a8b96a66d87dd884d16644fe8ad3de79899c71b38dbb5f232e1ab\",\"version\":2}",
       "contentType": "application/json; charset=utf-8",
       "created": "2026-12-21T00:00:00.0000000",
       "id": 900551500001,
       "lastUpdate": "2026-12-21T00:00:00.0000000",
       "name": "Gangolf direct chat plain-text",
       "ownerId": 3,
-      "sha256": "28280c6dbb02fc1c298ab2887349d22c526224795a2540bce79cd5c68eb6edb4",
+      "sha256": "210101c2ce77fde455bdf4ee9402f329783bc60f381cb74823162337e1294f27",
       "skipEmbedding": true,
       "type": "process",
       "x": 0,
