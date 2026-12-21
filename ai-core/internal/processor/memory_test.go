@@ -97,7 +97,7 @@ func TestReviewUsesExactSourceTranscriptWithoutMutatingChatHistoryAndReturnsOnly
 	if !reflect.DeepEqual(history, originalHistory) {
 		t.Fatalf("history mutated: %+v", history)
 	}
-	if _, err := client.Run(context.Background(), input, history); err != nil {
+	if _, err := client.Run(context.Background(), input, history, processor.Chat{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal([]byte(body), &wire); err != nil {

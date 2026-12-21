@@ -62,7 +62,7 @@ func TestWorkflowCheck_RefusesDeclaredLiveProcess(t *testing.T) {
 
 func TestWorkflowCheck_RefusesKnownLiveLineage(t *testing.T) {
 	t.Parallel()
-	for _, target := range []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055} {
+	for _, target := range []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055, 157873} {
 		t.Run(strconv.FormatInt(target, 10), func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeProcessor(t, nil)

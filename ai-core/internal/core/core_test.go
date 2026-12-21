@@ -39,6 +39,7 @@ type posted struct {
 type call struct {
 	input   string
 	history []window.Exchange
+	chat    processor.Chat
 }
 
 type fakeMessages struct {
@@ -105,8 +106,8 @@ type fakeRunner struct {
 	during  func()
 }
 
-func (f *fakeRunner) Run(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-	f.calls = append(f.calls, call{input: input, history: history})
+func (f *fakeRunner) Run(_ context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
+	f.calls = append(f.calls, call{input: input, history: history, chat: chat})
 	if f.during != nil {
 		f.during()
 	}
@@ -868,12 +869,15 @@ func TestRepeatedRetryIsWithheldAndMutesLaterPromptForOneHour(t *testing.T) {
 	if len(r.runner.calls) != 3 || !strings.Contains(r.runner.calls[2].input, "currently muted") || !strings.Contains(r.runner.calls[2].input, "1 times in the last hour") {
 		t.Fatalf("third call = %+v, want recent violation notice", r.runner.calls)
 	}
+	if current := r.runner.calls[2].chat.Current; len(current) != 2 || current[1].Speaker != "Notice" || !strings.Contains(current[1].Text, "1 times in the last hour") {
+		t.Fatalf("third call chat = %+v, want the notice as the last current entry", r.runner.calls[2].chat)
+	}
 
 	r.advance(time.Hour)
 	r.messages.add(channel, "vesper", "after decay", r.clock)
 	r.tick()
 	r.settle()
-	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") {
+	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") || len(r.runner.calls[3].chat.Current) != 1 {
 		t.Fatalf("fourth call = %+v, want expired violation notice", r.runner.calls)
 	}
 }

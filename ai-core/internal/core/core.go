@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/address"
+	"github.com/telmengedar/gangolf/ai-core/internal/chatfact"
 	"github.com/telmengedar/gangolf/ai-core/internal/messages"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
@@ -20,14 +22,15 @@ const (
 	Settle = 2 * time.Second
 
 	personaName = "Gangolf"
-	// repeatHistoryExchangeLimit mirrors processor HistoryExchangeLimit from
-	// DiVoid #16291/#16334. Processor may cut further for its byte safety limit.
-	repeatHistoryExchangeLimit = 4
 
 	outcomeAddressedElsewhere = "addressed-elsewhere"
 	outcomeTooShort           = "too-short"
+	outcomeChatFactWithheld   = "chat-fact-withheld"
 	repeatViolationWindow     = time.Hour
 )
+
+// ChatFactLog is the message of the turn log line that reports a trimmed or withheld draft.
+const ChatFactLog = "chat-fact gate"
 
 // Messages is the online message API as the core uses it.
 type Messages interface {
@@ -36,7 +39,7 @@ type Messages interface {
 
 // Runner is processor's run endpoint as the core uses it.
 type Runner interface {
-	Run(ctx context.Context, input string, history []window.Exchange) (processor.Result, error)
+	Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error)
 }
 
 // Config carries what the core needs to know about its deployment.
@@ -116,12 +119,13 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	}
 	now := c.now()
 	c.pruneViolations(key, now)
-	input := c.withMuteNotice(key, batch.Input)
+	chat := processor.ProjectChat(batch)
+	input, sent := c.withMuteNotice(key, batch.Input, chat)
 	started := now
 	if ctx.Err() != nil {
 		return true
 	}
-	result, err := c.runner.Run(ctx, input, batch.History)
+	result, err := c.runner.Run(ctx, input, batch.History, sent)
 	if ctx.Err() != nil {
 		return true
 	}
@@ -138,7 +142,7 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		if ctx.Err() != nil {
 			return true
 		}
-		retry, retryErr := c.runner.Run(ctx, input, batch.History)
+		retry, retryErr := c.runner.Run(ctx, input, batch.History, sent)
 		took += c.now().Sub(retryStarted)
 		if ctx.Err() != nil || cancelledRun(retryErr) {
 			return true
@@ -150,6 +154,17 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", len(c.violations[key]), "window", repeatViolationWindow)
 			text, fallback = SafeFallback, true
 		}
+	}
+	if !silent && !fallback {
+		verdict := chatfact.Check(text, chat)
+		if len(verdict.Classes) > 0 {
+			c.log.Info(ChatFactLog, "service", key.Service, "channel", key.Channel, "outcome", gateOutcome(verdict), "classes", verdict.Classes)
+		}
+		if verdict.Withheld {
+			c.logTurn(key, batch, took, 0, true, outcomeChatFactWithheld)
+			return true
+		}
+		text = verdict.Text
 	}
 	if silent {
 		c.logTurn(key, batch, took, 0, true, outcome(result, true))
@@ -199,12 +214,21 @@ func (c *Core) pruneViolations(key window.Key, now time.Time) {
 	}
 }
 
-func (c *Core) withMuteNotice(key window.Key, input string) string {
+func (c *Core) withMuteNotice(key window.Key, input string, chat processor.Chat) (string, processor.Chat) {
 	count := len(c.violations[key])
 	if count == 0 {
-		return input
+		return input, chat
 	}
-	return appendNotice(input, fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count))
+	notice := fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count)
+	chat.Current = append(slices.Clone(chat.Current), window.Said{Speaker: "Notice", Text: notice})
+	return appendNotice(input, notice), chat
+}
+
+func gateOutcome(verdict chatfact.Verdict) string {
+	if verdict.Withheld {
+		return "withheld"
+	}
+	return "trimmed"
 }
 
 func appendNotice(input, notice string) string {
@@ -223,8 +247,8 @@ func repeated(reply string, history []window.Exchange) bool {
 	}
 	// Processor renders only the newest four exchanges; its byte safety cut
 	// can make the visible history smaller still.
-	if len(history) > repeatHistoryExchangeLimit {
-		history = history[len(history)-repeatHistoryExchangeLimit:]
+	if len(history) > window.ExchangeLimit {
+		history = history[len(history)-window.ExchangeLimit:]
 	}
 	for _, exchange := range history {
 		for _, previous := range strings.Split(exchange.Reply, "\n") {

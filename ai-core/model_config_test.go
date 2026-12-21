@@ -63,7 +63,7 @@ func TestProcessors_AbsentModel_SelectsGangolfDefaultInsteadOfSharedFallback(t *
 				t.Fatal(err)
 			}
 			runner, _ := processors(cfg)
-			result, err := runner.Run(context.Background(), "Ada: hello", nil)
+			result, err := runner.Run(context.Background(), "Ada: hello", nil, processor.Chat{})
 			if err != nil || calls != 1 {
 				t.Fatalf("err=%v calls=%d", err, calls)
 			}
@@ -172,7 +172,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				runner, reviewer := processors(cfg)
 				history := []window.Exchange{{Input: "Ada: previous input", Reply: "previous ordinary reply"}}
-				if _, err := runner.Run(context.Background(), "Ada: current input", history); err != nil {
+				if _, err := runner.Run(context.Background(), "Ada: current input", history, processor.ProjectChat(window.Batch{Lines: []window.Utterance{{Speaker: "Ada", Text: "current input"}}})); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := reviewer.Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: "current input"}}, history, "ordinary answer"); err != nil {
@@ -188,7 +188,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				if mode == "workflow" {
 					var args map[string]json.RawMessage
-					if err := json.Unmarshal(requests[0]["arguments"], &args); err != nil || len(args) != 3 || string(args["message"]) != `"Ada: current input"` || string(args["persona"]) != "92" || args["model"] != nil {
+					if err := json.Unmarshal(requests[0]["arguments"], &args); err != nil || len(args) != 3 || string(args["message"]) != `[{"speaker":"Ada","text":"current input"}]` || string(args["persona"]) != "92" || args["model"] != nil {
 						t.Fatal("chat admissions changed or model entered arguments")
 					}
 					args = nil
@@ -229,7 +229,7 @@ func TestProcessorModel_SelectionFailureDoesNotFallback(t *testing.T) {
 				t.Fatal(err)
 			}
 			runner, _ := processors(cfg)
-			result, err := runner.Run(context.Background(), "Ada: hello", nil)
+			result, err := runner.Run(context.Background(), "Ada: hello", nil, processor.Chat{})
 			if err == nil || result.Reply != "" || len(models) != 1 || models[0] != "explicit/model:tag" {
 				t.Fatalf("selection failure retried or changed model: models=%v err=%v", models, err)
 			}

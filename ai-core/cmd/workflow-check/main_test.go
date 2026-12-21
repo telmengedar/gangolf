@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
+	"github.com/telmengedar/gangolf/ai-core/internal/window"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,18 +44,17 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				var req struct {
 					Model     string `json:"model"`
 					Arguments struct {
-						Message string                       `json:"message"`
-						History []map[string]json.RawMessage `json:"history"`
+						Message []window.Said `json:"message"`
+						History []window.Said `json:"history"`
 					} `json:"arguments"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
 				}
-				if req.Model != wantModel || !strings.Contains(req.Arguments.Message, "Ada: correction") || len(req.Arguments.History) != 1 {
+				if req.Model != wantModel || len(req.Arguments.Message) != 1 || req.Arguments.Message[0] != (window.Said{Speaker: "Ada", Text: "correction: current fact"}) || len(req.Arguments.History) != 2 {
 					t.Errorf("actual core input=%+v", req)
 				}
-				var assistant map[string]string
-				if len(req.Arguments.History) != 1 || json.Unmarshal(req.Arguments.History[0]["reply"], &assistant) != nil || assistant["role"] != "assistant" || assistant["author"] != "Gangolf" || assistant["text"] != "old reply" {
+				if len(req.Arguments.History) != 2 || req.Arguments.History[1] != (window.Said{Speaker: "Gangolf", Text: "old reply", Own: true}) {
 					t.Error("actual private adapter lost assistant provenance")
 				}
 				if !reply {
@@ -235,7 +235,7 @@ func TestExecute_CancelledResponse_CapturesFailureWithoutPost(t *testing.T) {
 func TestRoundTrip_CancelledTransport_PreservesAdapterCause(t *testing.T) {
 	calls := 0
 	capture := &captureTransport{base: responseTransport(func(r *http.Request) (*http.Response, error) { calls++; return nil, context.Canceled })}
-	result, err := processor.NewProcess("http://private.invalid", 81, 92, processor.DefaultModel, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil)
+	result, err := processor.NewProcess("http://private.invalid", 81, 92, processor.DefaultModel, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil, processor.Chat{})
 	if calls != 1 || !errors.Is(err, context.Canceled) || result != (processor.Result{}) || len(capture.exchanges) != 1 || capture.exchanges[0].CaptureError != "transport" {
 		t.Fatal("transport cancellation changed")
 	}

@@ -53,17 +53,18 @@ func TestDirectChat_LinearPath_RequiresOnlyOneToolFreeCompletion(t *testing.T) {
 }
 
 func TestDirectChat_OriginalContextAndPins_PreservesAuthorityAndClosedMembership(t *testing.T) {
-	for _, name := range []string{"chat-direct-reply-candidate.json", "chat-grounding-candidate.json"} {
-		t.Run(name, func(t *testing.T) { assertDirectChatPins(t, name) })
+	for _, scenario := range []struct{ name, message string }{{"chat-direct-reply-candidate.json", "string"}, {"chat-transcript-candidate.json", "array"}} {
+		t.Run(scenario.name, func(t *testing.T) { assertDirectChatPins(t, scenario.name, scenario.message) })
 	}
 }
 
-func assertDirectChatPins(t *testing.T, name string) {
+func assertDirectChatPins(t *testing.T, name, messageType string) {
 	t.Helper()
 	b := readNativeCandidate(t, name)
 	source := readNativeCandidate(t, "chat-direct-reply-source.json")
 	root := nativeBody(t, b.Roots["900551500001"].Content)
 	oldRoot := nativeBody(t, source.Roots["153229"].Content)
+	oldRoot["inputs"].(map[string]any)["message"] = map[string]any{"type": messageType}
 	if !reflect.DeepEqual(root["inputs"], oldRoot["inputs"]) || !reflect.DeepEqual(root["outputs"], oldRoot["outputs"]) {
 		t.Fatal("caller or output contract changed")
 	}

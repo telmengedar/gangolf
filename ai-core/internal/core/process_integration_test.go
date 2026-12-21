@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,8 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests []struct {
 				Arguments struct {
-					Message string            `json:"message"`
-					History []json.RawMessage `json:"history"`
+					Message []window.Said `json:"message"`
+					History []window.Said `json:"history"`
 				} `json:"arguments"`
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,8 +66,8 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 				}
 				var req struct {
 					Arguments struct {
-						Message string            `json:"message"`
-						History []json.RawMessage `json:"history"`
+						Message []window.Said `json:"message"`
+						History []window.Said `json:"history"`
 					} `json:"arguments"`
 				}
 				json.NewDecoder(r.Body).Decode(&req)
@@ -90,18 +91,14 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 			if !c.turn(context.Background(), key) {
 				t.Fatal("turn did not execute")
 			}
-			if len(requests) != tc.calls || !strings.Contains(requests[0].Arguments.Message, "Ada: correction: I live in Köln") || !strings.Contains(requests[0].Arguments.Message, "Mara: Gangolf, where does Ada live?") || len(requests[0].Arguments.History) == 0 {
+			wantMessage := []window.Said{{Speaker: "Ada", Text: "correction: I live in Köln"}, {Speaker: "Mara", Text: "Gangolf, where does Ada live?"}}
+			if len(requests) != tc.calls || !reflect.DeepEqual(requests[0].Arguments.Message, wantMessage) || len(requests[0].Arguments.History) != 2 {
 				t.Fatalf("actual workflow input/calls=%+v", requests)
 			}
-			var prior map[string]any
-			if err := json.Unmarshal(requests[0].Arguments.History[0], &prior); err != nil {
-				t.Fatal(err)
-			}
-			assistant, ok := prior["reply"].(map[string]any)
-			if !ok || assistant["role"] != "assistant" || assistant["author"] != "Gangolf" || assistant["text"] != "previous reply" {
+			if requests[0].Arguments.History[0] != (window.Said{Speaker: "Mara", Text: "Ada lives in Bonn"}) || requests[0].Arguments.History[1] != (window.Said{Speaker: "Gangolf", Text: "previous reply", Own: true}) {
 				t.Fatal("trusted own reply provenance lost in actual core request")
 			}
-			if tc.calls == 2 && requests[1].Arguments.Message != requests[0].Arguments.Message {
+			if tc.calls == 2 && !reflect.DeepEqual(requests[1].Arguments.Message, requests[0].Arguments.Message) {
 				t.Fatal("repeat reask contract lost")
 			}
 			if tc.post != "" {
@@ -219,24 +216,17 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 	if !c.turn(context.Background(), key) || len(requests) != 2 || len(sink.posts) != 1 || sink.posts[0] != "fresh supported answer" {
 		t.Fatal("normal/reask workflow not exercised")
 	}
+	wantHistory := []any{
+		map[string]any{"speaker": "Ada", "text": "previous failure question"},
+		map[string]any{"speaker": "Bea", "text": "previous ordinary question"},
+		map[string]any{"speaker": "Gangolf", "text": "previous reply", "self": true},
+	}
 	for i, args := range requests {
-		history := args["history"].([]any)
-		if len(history) != 2 {
-			t.Fatalf("request %d lost prior user exchanges", i)
-		}
-		first := history[0].(map[string]any)
-		second := history[1].(map[string]any)
-		if first["input"] != "Ada: previous failure question" {
-			t.Fatal("failure question lost")
-		}
-		if _, present := first["reply"]; present {
-			t.Fatal("operational notice reached model history")
-		}
-		if second["reply"].(map[string]any)["text"] != "previous reply" {
-			t.Fatal("ordinary assistant reply lost")
+		if !reflect.DeepEqual(args["history"], wantHistory) {
+			t.Fatalf("request %d history=%v, want the operational notice omitted and the ordinary reply kept as the own line", i, args["history"])
 		}
 	}
-	if requests[1]["message"] != requests[0]["message"] {
+	if !reflect.DeepEqual(requests[1]["message"], requests[0]["message"]) {
 		t.Fatal("repeat input not exercised")
 	}
 	c.windows.Ingest([]window.Line{{ID: "6", Key: key, Speaker: "Ada", Text: "follow up", Time: now.Add(time.Second)}}, now.Add(time.Second))

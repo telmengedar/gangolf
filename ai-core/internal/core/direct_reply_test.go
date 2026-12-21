@@ -43,7 +43,7 @@ func TestTurn_IntermediateFailure_RecoversWithOriginalAdmissions(t *testing.T) {
 	if len(requests) != 2 {
 		t.Fatalf("workflow failure must reach exactly one direct recovery; requests=%d", len(requests))
 	}
-	if requests[0]["message"] != requests[1]["message"] || !reflect.DeepEqual(requests[0]["history"], requests[1]["history"]) || requests[0]["persona"] != requests[1]["persona"] {
+	if !reflect.DeepEqual(requests[0]["message"], requests[1]["message"]) || !reflect.DeepEqual(requests[0]["history"], requests[1]["history"]) || requests[0]["persona"] != requests[1]["persona"] {
 		t.Fatal("recovery changed original admissions or did not select direct generation")
 	}
 	if len(sink.posts) != 1 || sink.posts[0] != "Dann nehmen wir den korrigierten Plan." {
@@ -112,7 +112,7 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 					t.Fatalf("bounded identical recovery failed: %d requests", len(requests))
 				}
 				args := requests[0]["arguments"].(map[string]any)
-				if len(args) != 3 || args["persona"] != float64(92) || args["message"] != "Bea: Gangolf, was gilt?" || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
+				if len(args) != 3 || args["persona"] != float64(92) || !reflect.DeepEqual(args["message"], []any{map[string]any{"speaker": "Bea", "text": "Gangolf, was gilt?"}}) || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
 					t.Fatal("original request ABI or selector changed")
 				}
 				want := SafeFallback
@@ -135,7 +135,7 @@ func TestTurn_ErrorBearingSilence_RecoversInsteadOfAbstaining(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
 			sink := &processSink{}
-			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				calls++
 				if calls == 2 {
 					return processor.Result{Reply: "Eine richtige Antwort."}, nil
@@ -166,7 +166,7 @@ func TestTurn_RecoveryCancellation_StopsBeforePostAndThirdCall(t *testing.T) {
 	defer cancel()
 	calls := 0
 	sink := &processSink{}
-	c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+	c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 		calls++
 		if calls == 1 {
 			return processor.Result{}, &processor.ProcessError{Code: "no_answer"}

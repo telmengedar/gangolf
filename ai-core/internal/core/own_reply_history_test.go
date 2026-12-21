@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,38 +102,31 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 			case <-time.After(4 * time.Second):
 				t.Fatal("second workflow request did not arrive")
 			}
-			if second["message"] != "Mara: second trigger" {
+			if !reflect.DeepEqual(second["message"], []any{map[string]any{"speaker": "Mara", "text": "second trigger"}}) {
 				t.Fatal("second request answered an echo or in-run observation")
 			}
 			history, ok := second["history"].([]any)
-			wantExchanges := 1
-			if scenario.concurrent {
-				wantExchanges = 2
-			}
-			if !ok || len(history) != wantExchanges {
-				t.Fatalf("second request history exchanges=%v", second["history"])
-			}
-			exchange := history[0].(map[string]any)
-			_, hasReply := exchange["reply"]
-			t.Logf("first_posts=%d workflow_requests=%d history_exchanges=%d own_reply_present=%t concurrent_input_grouped=%t", f.posts.Load(), runs.Load(), len(history), hasReply, strings.Contains(exchange["input"].(string), "arrived while"))
+			wantLines := 2
 			if scenario.failed {
-				if hasReply {
-					t.Fatal("failed public attempt became an assistant history reply")
-				}
-				return
+				wantLines = 1
 			}
-			reply, ok := exchange["reply"].(map[string]any)
-			if !ok || reply["role"] != "assistant" || reply["author"] != "Gangolf" || reply["text"] != "The first answer belongs to Gangolf." {
-				t.Fatal("accepted first answer is absent from the second workflow request's assistant history")
+			if scenario.concurrent {
+				wantLines++
 			}
-			if exchange["input"] != "Mara: first trigger" {
+			if !ok || len(history) != wantLines {
+				t.Fatalf("second request history lines=%v", second["history"])
+			}
+			if !reflect.DeepEqual(history[0], map[string]any{"speaker": "Mara", "text": "first trigger"}) {
 				t.Fatal("reply attached to input the first workflow never saw")
 			}
-			if scenario.concurrent {
-				later := history[1].(map[string]any)
-				if later["input"] != "Mara: arrived while the first answer was generated" || later["reply"] != nil {
-					t.Fatal("in-run context lost or attributed as answered")
-				}
+			if scenario.failed {
+				return
+			}
+			if !reflect.DeepEqual(history[1], map[string]any{"speaker": "Gangolf", "text": "The first answer belongs to Gangolf.", "self": true}) {
+				t.Fatal("accepted first answer is absent from the second workflow request's own history line")
+			}
+			if scenario.concurrent && !reflect.DeepEqual(history[2], map[string]any{"speaker": "Mara", "text": "arrived while the first answer was generated"}) {
+				t.Fatal("in-run context lost or attributed as answered")
 			}
 		})
 	}

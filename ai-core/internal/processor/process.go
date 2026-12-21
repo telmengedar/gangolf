@@ -57,12 +57,12 @@ func NewProcess(base string, processID, personaID int64, model string, client *h
 	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, personaID: personaID, model: model, http: client}
 }
 
-// Run retains attributed conversation as data and returns only declared final output.
-func (c *ProcessClient) Run(ctx context.Context, input string, history []window.Exchange) (Result, error) {
+// Run hands the attributed chat to the workflow as data and returns only declared final output.
+func (c *ProcessClient) Run(ctx context.Context, _ string, _ []window.Exchange, chat Chat) (Result, error) {
 	if c.processID <= 0 || c.personaID <= 0 {
 		return Result{}, &ProcessError{Code: "invalid_binding", ProcessID: c.processID}
 	}
-	status, body, err := c.requestProcess(ctx, map[string]any{"message": input, "history": workflowHistory(history), "persona": c.personaID})
+	status, body, err := c.requestProcess(ctx, map[string]any{"message": chat.Current, "history": chat.Transcript, "persona": c.personaID})
 	if err != nil {
 		return Result{}, err
 	}
@@ -70,8 +70,8 @@ func (c *ProcessClient) Run(ctx context.Context, input string, history []window.
 }
 
 func workflowHistory(history []window.Exchange) []workflowExchange {
-	if len(history) > 4 {
-		history = history[len(history)-4:]
+	if len(history) > window.ExchangeLimit {
+		history = history[len(history)-window.ExchangeLimit:]
 	}
 	exchanges := make([]workflowExchange, len(history))
 	for i, item := range history {

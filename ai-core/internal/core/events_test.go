@@ -21,10 +21,10 @@ import (
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
-type eventRunner func(context.Context, string, []window.Exchange) (processor.Result, error)
+type eventRunner func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error)
 
-func (f eventRunner) Run(ctx context.Context, input string, history []window.Exchange) (processor.Result, error) {
-	return f(ctx, input, history)
+func (f eventRunner) Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
+	return f(ctx, input, history, chat)
 }
 
 type liveRig struct {
@@ -189,7 +189,7 @@ func (f *liveRig) keptLogs() []string {
 }
 func blockFirstRun(release <-chan struct{}, calls chan<- call) eventRunner {
 	var runs atomic.Int64
-	return func(_ context.Context, input string, _ []window.Exchange) (processor.Result, error) {
+	return func(_ context.Context, input string, _ []window.Exchange, _ processor.Chat) (processor.Result, error) {
 		calls <- call{input: input}
 		n := runs.Add(1)
 		if n == 1 {
@@ -235,8 +235,8 @@ func awaitLiveRun(t *testing.T, calls <-chan call) call {
 }
 func TestEventRunIdleAndHealthyTurnsNeverDiscoverThroughHistory(t *testing.T) {
 	calls := make(chan call, 4)
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-		calls <- call{input, history}
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
 		return processor.Result{Reply: "fresh reply"}, nil
 	}), nil)
 	f.clock.Store(int64(time.Hour))
@@ -263,8 +263,8 @@ func TestEventRunClosingFenceConsumesInRunLinesAndHeldHTTPResponse(t *testing.T)
 	calls := make(chan call, 4)
 	release := make(chan struct{})
 	var runs atomic.Int64
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-		calls <- call{input, history}
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
 		if runs.Add(1) == 1 {
 			<-release
 		}
@@ -292,7 +292,7 @@ func TestEventRunClosingFenceConsumesInRunLinesAndHeldHTTPResponse(t *testing.T)
 func TestEventRunClosingFenceKeepsDuringRunLineAsContextAndLogsItsId(t *testing.T) {
 	calls := make(chan call, 4)
 	release := make(chan struct{})
-	f := newLiveRig(t, eventRunner(func(_ context.Context, _ string, _ []window.Exchange) (processor.Result, error) {
+	f := newLiveRig(t, eventRunner(func(_ context.Context, _ string, _ []window.Exchange, _ processor.Chat) (processor.Result, error) {
 		calls <- call{}
 		<-release
 		return processor.Result{Reply: "reply"}, nil
@@ -380,8 +380,8 @@ func TestEventRunLineStampedBeforeTheRunButReadAfterItStartedIsKeptAsContext(t *
 }
 func TestEventRunHistoryLoadedOnReconnectIsNotLoggedAsKeptDuringTheRun(t *testing.T) {
 	calls := make(chan call, 4)
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-		calls <- call{input, history}
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
 		return processor.Result{Reply: "reply"}, nil
 	}), nil)
 	f.mu.Lock()
@@ -408,7 +408,7 @@ func TestEventRunEachTurnClosesOnlyItsOwnFence(t *testing.T) {
 	calls := make(chan call, 4)
 	releases := []chan struct{}{make(chan struct{}), make(chan struct{})}
 	var runs atomic.Int64
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, _ []window.Exchange) (processor.Result, error) {
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, _ []window.Exchange, _ processor.Chat) (processor.Result, error) {
 		calls <- call{input: input}
 		n := runs.Add(1)
 		if n <= 2 {
@@ -475,7 +475,7 @@ func TestEventRunLineOnAnotherChannelInTheClosingFenceStaysPending(t *testing.T)
 func TestEventRunOverflowCancelsLateModelWithoutPostOrPrivateReview(t *testing.T) {
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-	f := newLiveRig(t, eventRunner(func(ctx context.Context, _ string, _ []window.Exchange) (processor.Result, error) {
+	f := newLiveRig(t, eventRunner(func(ctx context.Context, _ string, _ []window.Exchange, _ processor.Chat) (processor.Result, error) {
 		close(entered)
 		<-ctx.Done()
 		close(canceled)
@@ -513,8 +513,8 @@ func TestEventRunOverflowCancelsLateModelWithoutPostOrPrivateReview(t *testing.T
 func TestEventRunAcceptedIRCSubmissionOffersReviewExactlyOnce(t *testing.T) {
 	calls := make(chan call, 2)
 	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-		calls <- call{input, history}
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
 		return processor.Result{Reply: "accepted submission"}, nil
 	}), reviewer)
 	f.submission.Store(true)
@@ -538,7 +538,7 @@ func TestEventRunAcceptedIRCSubmissionOffersReviewExactlyOnce(t *testing.T) {
 
 func TestEventRunPostGapDoesNotReplayUnknownPublicAttempt(t *testing.T) {
 	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-	f := newLiveRig(t, eventRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+	f := newLiveRig(t, eventRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 		return processor.Result{Reply: "single attempt"}, nil
 	}), reviewer)
 	f.holdPost.Store(true)
@@ -564,8 +564,8 @@ func TestEventRunPostGapDoesNotReplayUnknownPublicAttempt(t *testing.T) {
 }
 func TestEventRunUnreadableUpdatesAndRecoveryHistoryAreContextSafe(t *testing.T) {
 	calls := make(chan call, 4)
-	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-		calls <- call{input, history}
+	f := newLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
 		return processor.Result{Silent: true, Chosen: true}, nil
 	}), nil)
 	blank := liveRow("1", "  ")
@@ -604,7 +604,7 @@ func TestEventRunSilentAndFailedOutcomesDoNotOfferPrivateReview(t *testing.T) {
 	for _, mode := range []string{"silent", "run failed", "post failed"} {
 		t.Run(mode, func(t *testing.T) {
 			reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-			f := newLiveRig(t, eventRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			f := newLiveRig(t, eventRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				if mode == "run failed" {
 					return processor.Result{}, errors.New("synthetic failure")
 				}

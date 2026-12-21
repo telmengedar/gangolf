@@ -34,8 +34,8 @@ DIRECT_SOURCE_SHA256 = "979884d8ea1e4bb2266957790d93d118529e3781953ac85febb5726e
 DIRECT_SOURCE_JSON_SHA256 = "f583835e6adc5031684d6d1b2cbc53e2c57d0e01d56a630d4bc083574fb99c0d"
 DIRECT_SNAPSHOT_SHA256 = "0cb9aef9b44541abe4fb323800b3eeaa237e5e37036b46b117d3d9baa8b623f1"
 DIRECT_SNAPSHOT_JSON_SHA256 = "3d0b99aa84b23bfc3164b1d97c49ba46078ad0dfad441d6ee3e1f1017f7f8996"
-GROUNDING_CANDIDATE_SHA256 = "17587c32aab5439630231ceb17d03ed2cec52298b738975aa21778a2ef07a0a4"
-GROUNDING_CANDIDATE_JSON_SHA256 = "7105a80e736f30e5779655da878061e80c9647ef99f30d7529d425dbba2a5407"
+TRANSCRIPT_CANDIDATE_SHA256 = "96f096c8c4132902f8ddf84f0cecd030a955c49c0cddb0172e6f8df94316fdab"
+TRANSCRIPT_CANDIDATE_JSON_SHA256 = "b2fea1bf5381315b2ee6286b63961dbe5b48ee55399c87efd65b98ec733212af"
 DIRECT_RETAINED_IDS = frozenset((
     148925, 149467, 149468, 149471, 149472, 151112, 151113, 151115, 151125, 151128,
     151528, 151531, 151532, 151536, 151537, 151538, 151539, 151540, 151541, 151542,
@@ -56,7 +56,7 @@ def family(candidate):
     """Return the admitted family number; reject every unpinned candidate."""
     checksum = digest(encoded(candidate))
     checksums = (CANDIDATE_JSON_SHA256, ATTEMPT2_CANDIDATE_JSON_SHA256, DIRECT_CANDIDATE_JSON_SHA256,
-                 GROUNDING_CANDIDATE_JSON_SHA256)
+                 TRANSCRIPT_CANDIDATE_JSON_SHA256)
     require(checksum in checksums, "candidate changed")
     return checksums.index(checksum) + 1
 
@@ -220,7 +220,7 @@ def prepare(candidate, source, mapping, fake=False, retention_directory=DEFAULT_
     result = {
         'state': 'offline-fake-ids' if fake else 'offline-allocated-ids-unqualified',
         'candidateSha256': {1: CANDIDATE_SHA256, 2: ATTEMPT2_CANDIDATE_SHA256, 3: DIRECT_CANDIDATE_SHA256,
-                            4: GROUNDING_CANDIDATE_SHA256}[attempt],
+                            4: TRANSCRIPT_CANDIDATE_SHA256}[attempt],
         'sourceSnapshotSha256': {1: SOURCE_SHA256, 2: ATTEMPT2_SOURCE_SHA256, 3: DIRECT_SNAPSHOT_SHA256, 4: DIRECT_SNAPSHOT_SHA256}[attempt],
         'allocationMap': {str(key): mapping[key] for key in sorted(mapping)},
         'memberWrites': [members[str(mapping[key])] for key in sorted(owned - {root_id})],
@@ -281,7 +281,7 @@ def main():
         'chat-direct-reply-source.json' if attempt >= 3 else f'chat-robustness-attempt{attempt}-source.json')
     source_raw = source_path.read_bytes().decode('utf-8')
     require(digest(candidate_raw) == {1: CANDIDATE_SHA256, 2: ATTEMPT2_CANDIDATE_SHA256, 3: DIRECT_CANDIDATE_SHA256,
-                            4: GROUNDING_CANDIDATE_SHA256}[attempt],
+                            4: TRANSCRIPT_CANDIDATE_SHA256}[attempt],
             'candidate raw bytes changed')
     require(digest(source_raw) in ({SOURCE_SHA256, NORMALIZED_SOURCE_SHA256} if attempt == 1 else
                                  {ATTEMPT2_SOURCE_SHA256, ATTEMPT2_NORMALIZED_SOURCE_SHA256} if attempt == 2 else

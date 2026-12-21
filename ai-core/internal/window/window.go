@@ -15,6 +15,8 @@ const (
 	MaxAge = 7 * time.Minute
 	// PendingCap is how many pending lines one turn answers at most.
 	PendingCap = 10
+	// ExchangeLimit is how many of the newest earlier exchanges a workflow sees.
+	ExchangeLimit = 4
 )
 
 // Key identifies one chat channel on one service.
@@ -41,6 +43,13 @@ type Exchange struct {
 	Reply string
 }
 
+// Said is one chat line as a workflow sees it; Own marks Gangolf's own reply.
+type Said struct {
+	Speaker string `json:"speaker"`
+	Text    string `json:"text"`
+	Own     bool   `json:"self,omitempty"`
+}
+
 // Utterance is one pending line as a speaker and a text.
 type Utterance struct {
 	ID             string
@@ -54,6 +63,7 @@ type Batch struct {
 	Input   string
 	Lines   []Utterance
 	History []Exchange
+	Recent  []Said
 	Pending int
 	Dropped int
 	owner   *Windows
@@ -248,6 +258,7 @@ func (w *Windows) Take(key Key) Batch {
 		Input:   strings.Join(lines, "\n"),
 		Lines:   spoken,
 		History: history(entries),
+		Recent:  recent(entries),
 		Pending: len(pending),
 		Dropped: dropped,
 		owner:   w,
@@ -259,12 +270,18 @@ func (w *Windows) Take(key Key) Batch {
 	return batch
 }
 
-func history(entries []*entry) []Exchange {
-	exchanges := []Exchange{}
-	var user, bot []string
+type turnGroup struct {
+	users []*entry
+	bot   []string
+}
+
+func groups(entries []*entry) []turnGroup {
+	var result []turnGroup
+	var user []*entry
+	var bot []string
 	flush := func() {
 		if len(user) > 0 {
-			exchanges = append(exchanges, Exchange{Input: strings.Join(user, "\n"), Reply: strings.Join(bot, "\n")})
+			result = append(result, turnGroup{users: user, bot: bot})
 		}
 		user, bot = nil, nil
 	}
@@ -274,9 +291,9 @@ func history(entries []*entry) []Exchange {
 		}
 		switch {
 		case e.bot:
-			if len(user) == 0 && len(exchanges) > 0 {
-				last := &exchanges[len(exchanges)-1]
-				last.Reply += "\n" + e.Text
+			if len(user) == 0 && len(result) > 0 {
+				last := &result[len(result)-1]
+				last.bot = append(last.bot, e.Text)
 			} else {
 				bot = append(bot, e.Text)
 			}
@@ -284,7 +301,7 @@ func history(entries []*entry) []Exchange {
 			if len(bot) > 0 {
 				flush()
 			}
-			user = append(user, speak(e))
+			user = append(user, e)
 			if e.reply != nil {
 				bot = append(bot, e.reply.text)
 				flush()
@@ -292,7 +309,33 @@ func history(entries []*entry) []Exchange {
 		}
 	}
 	flush()
+	return result
+}
+
+func history(entries []*entry) []Exchange {
+	exchanges := []Exchange{}
+	for _, g := range groups(entries) {
+		lines := make([]string, len(g.users))
+		for i, e := range g.users {
+			lines[i] = speak(e)
+		}
+		exchanges = append(exchanges, Exchange{Input: strings.Join(lines, "\n"), Reply: strings.Join(g.bot, "\n")})
+	}
 	return exchanges
+}
+
+func recent(entries []*entry) []Said {
+	said := []Said{}
+	all := groups(entries)
+	for _, g := range all[max(0, len(all)-ExchangeLimit):] {
+		for _, e := range g.users {
+			said = append(said, Said{Speaker: e.Speaker, Text: e.Text})
+		}
+		if len(g.bot) > 0 {
+			said = append(said, Said{Text: strings.Join(g.bot, "\n"), Own: true})
+		}
+	}
+	return said
 }
 
 func speak(e *entry) string {

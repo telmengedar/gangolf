@@ -39,7 +39,7 @@ func TestLoadConfig_WorkflowPair_SelectsProcessWithoutMemoryWriter(t *testing.T)
 	if _, ok := runner.(*processor.ProcessClient); !ok || reviewer != nil {
 		t.Fatal("workflow not selected or memory reviewer instantiated")
 	}
-	result, err := runner.Run(context.Background(), "Ada: actual trigger", nil)
+	result, err := runner.Run(context.Background(), "Ada: actual trigger", nil, processor.Chat{})
 	if err != nil || result.Reply != "selected reply" || calls != 1 {
 		t.Fatalf("result=%+v err=%v calls=%d", result, err, calls)
 	}

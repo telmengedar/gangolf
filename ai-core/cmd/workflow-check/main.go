@@ -24,7 +24,7 @@ import (
 
 const maxTurns = 40
 
-var liveLineage = []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055}
+var liveLineage = []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055, 157873}
 
 var scriptStart = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
@@ -33,6 +33,7 @@ type line struct {
 	Text    string `json:"text"`
 	Own     bool   `json:"own"`
 	AtMs    int64  `json:"atMs"`
+	InRun   bool   `json:"inRun,omitempty"`
 }
 type request struct {
 	BaseURL        string   `json:"baseURL"`
@@ -48,10 +49,13 @@ type call struct {
 	Turn        int               `json:"turn"`
 	Input       string            `json:"input"`
 	History     []window.Exchange `json:"history"`
+	Chat        processor.Chat    `json:"chat"`
 	Result      map[string]any    `json:"result"`
 	ElapsedMs   int64             `json:"elapsedMs"`
 	ErrorCode   string            `json:"errorCode,omitempty"`
 	ErrorStatus int               `json:"errorStatus,omitempty"`
+	Delivered   string            `json:"delivered"`
+	Outcome     string            `json:"outcome"`
 }
 type post struct {
 	Turn    int    `json:"turn"`
@@ -65,10 +69,10 @@ type recordingRunner struct {
 	calls  []call
 }
 
-func (r *recordingRunner) Run(ctx context.Context, input string, history []window.Exchange) (processor.Result, error) {
+func (r *recordingRunner) Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
 	started := time.Now()
-	result, err := r.client.Run(ctx, input, history)
-	record := call{Turn: int(r.sink.delivered.Load()), Input: input, History: append([]window.Exchange{}, history...), ElapsedMs: time.Since(started).Milliseconds(), Result: map[string]any{"reply": result.Reply, "silent": result.Silent, "chosen": result.Chosen, "failed": result.Failed}}
+	result, err := r.client.Run(ctx, input, history, chat)
+	record := call{Turn: int(r.sink.delivered.Load()), Input: input, History: append([]window.Exchange{}, history...), Chat: chat, ElapsedMs: time.Since(started).Milliseconds(), Result: map[string]any{"reply": result.Reply, "silent": result.Silent, "chosen": result.Chosen, "failed": result.Failed}}
 	var failure *processor.ProcessError
 	if errors.As(err, &failure) {
 		record.ErrorCode = failure.Code
@@ -78,6 +82,34 @@ func (r *recordingRunner) Run(ctx context.Context, input string, history []windo
 	return result, err
 }
 
+type scriptedTurn struct {
+	during []messages.Frame
+	after  []messages.Frame
+	last   time.Time
+}
+
+func (r *recordingRunner) settle(posts []post, gated map[int]string) {
+	delivered := map[int]string{}
+	for _, p := range posts {
+		delivered[p.Turn] = p.Text
+	}
+	last := map[int]int{}
+	for i, record := range r.calls {
+		last[record.Turn] = i
+	}
+	for turn, i := range last {
+		text, posted := delivered[turn]
+		outcome := gated[turn]
+		switch {
+		case posted && outcome == "":
+			outcome = "delivered"
+		case !posted && outcome == "":
+			outcome = "silent"
+		}
+		r.calls[i].Delivered, r.calls[i].Outcome = text, outcome
+	}
+}
+
 type sink struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -85,7 +117,7 @@ type sink struct {
 	watchdog  *time.Timer
 	timeout   time.Duration
 	history   []messages.Frame
-	turns     [][]messages.Frame
+	turns     []scriptedTurn
 	frames    chan messages.Frame
 	fences    int
 	delivered atomic.Int64
@@ -144,11 +176,14 @@ func (s *sink) RequestFence(_ context.Context, id string) error {
 		return nil
 	}
 	turn := s.turns[next]
-	s.clock.AdvanceTo(turn[len(turn)-1].Time)
+	s.clock.AdvanceTo(turn.last)
 	s.delivered.Store(int64(next + 1))
 	s.watchdog.Reset(s.timeout)
+	for _, frame := range turn.during {
+		s.frames <- frame
+	}
 	s.frames <- messages.Frame{Fence: id}
-	for _, frame := range turn {
+	for _, frame := range turn.after {
 		s.frames <- frame
 	}
 	s.settling.Store(true)
@@ -192,15 +227,25 @@ func execute(input io.Reader, output io.Writer) error {
 	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.PersonaID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.targetsProduction() {
 		return fmt.Errorf("invalid harness binding or bound")
 	}
-	for _, turn := range turns {
+	for index, turn := range turns {
 		if len(turn) == 0 || len(turn) > window.PendingCap {
 			return fmt.Errorf("invalid harness binding or bound")
 		}
+		fresh := 0
 		for _, row := range turn {
 			if row.Own {
 				return fmt.Errorf("trigger cannot be an own echo")
 			}
+			if !row.InRun {
+				fresh++
+			}
 		}
+		if fresh == 0 || index == 0 && fresh != len(turn) {
+			return fmt.Errorf("invalid harness binding or bound")
+		}
+	}
+	if slices.ContainsFunc(req.History, func(row line) bool { return row.InRun }) {
+		return fmt.Errorf("invalid harness binding or bound")
 	}
 	var previous int64
 	for _, row := range append(append([]line{}, req.History...), slices.Concat(turns...)...) {
@@ -231,12 +276,23 @@ func execute(input io.Reader, output io.Writer) error {
 	}
 	s.history = makeFrames(req.History)
 	for _, turn := range turns {
-		s.turns = append(s.turns, makeFrames(turn))
+		scripted := scriptedTurn{}
+		for i, frame := range makeFrames(turn) {
+			if turn[i].InRun {
+				scripted.during = append(scripted.during, frame)
+			} else {
+				scripted.after = append(scripted.after, frame)
+			}
+			scripted.last = frame.Time
+		}
+		s.turns = append(s.turns, scripted)
 	}
 	capture := &captureTransport{base: http.DefaultTransport, exchanges: []processExchange{}}
 	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, req.PersonaID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), sink: s, calls: []call{}}
 	var logs strings.Builder
-	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(slog.NewTextHandler(&logs, nil)), clock.Now).Run(ctx)
+	gates := &gateRecorder{Handler: slog.NewTextHandler(&logs, nil), turn: &s.delivered, outcomes: map[int]string{}}
+	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(gates), clock.Now).Run(ctx)
+	runner.settle(s.posts, gates.outcomes)
 	return json.NewEncoder(output).Encode(struct {
 		Completed        bool              `json:"completed"`
 		LiveProcessIDs   []int64           `json:"liveProcessIds"`

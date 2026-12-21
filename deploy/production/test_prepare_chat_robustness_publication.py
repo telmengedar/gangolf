@@ -615,11 +615,11 @@ class DirectPublicationTests(unittest.TestCase):
                 self.assertFalse(target.exists())
 
 
-class GroundingPublicationTests(DirectPublicationTests):
-    candidate_name = 'chat-grounding-candidate.json'
+class TranscriptPublicationTests(DirectPublicationTests):
+    candidate_name = 'chat-transcript-candidate.json'
     rollback_chat = 153587
 
-    def test_grounding_family_and_selected_workflow_ids_are_reserved(self):
+    def test_transcript_family_and_selected_workflow_ids_are_reserved(self):
         self.assertEqual(4, pub.family(self.candidate))
         self.assertEqual(3, pub.family(pub.strict_json(self.path.with_name('chat-direct-reply-candidate.json').read_bytes())))
         for selected in (153587, 153588, 153589, 153590, 153591):
@@ -632,7 +632,7 @@ class GroundingPublicationTests(DirectPublicationTests):
         pub.prepare(self.candidate, self.source, mapping)
         result = pub.prepare(self.candidate, self.source, self.mapping(), True)
         self.assertEqual([153587, 153229, 152812, 152800], result['retainedRollbackRoots'])
-        self.assertEqual(pub.GROUNDING_CANDIDATE_SHA256, result['candidateSha256'])
+        self.assertEqual(pub.TRANSCRIPT_CANDIDATE_SHA256, result['candidateSha256'])
         self.assertEqual('0cb9aef9b44541abe4fb323800b3eeaa237e5e37036b46b117d3d9baa8b623f1', result['sourceSnapshotSha256'])
 
 

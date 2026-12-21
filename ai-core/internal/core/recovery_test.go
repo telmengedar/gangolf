@@ -15,10 +15,10 @@ import (
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
-type recoveryRunner func(context.Context, string, []window.Exchange) (processor.Result, error)
+type recoveryRunner func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error)
 
-func (f recoveryRunner) Run(ctx context.Context, input string, history []window.Exchange) (processor.Result, error) {
-	return f(ctx, input, history)
+func (f recoveryRunner) Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
+	return f(ctx, input, history, chat)
 }
 
 func recoveryCore(t *testing.T, run recoveryRunner, sink *processSink) (*Core, window.Key) {
@@ -55,7 +55,7 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			sink := &processSink{}
-			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				calls++
 				return processor.Result{Reply: tc.reply, Silent: tc.silent, Chosen: tc.chosen}, tc.err
 			}), sink)
@@ -96,7 +96,7 @@ func TestTurn_RecoveryValidatesOutboundAndSkipsMemory(t *testing.T) {
 func TestTurn_RepeatedNeutralGeneration_UsesTwoCallsPerTurn(t *testing.T) {
 	calls := 0
 	sink := &processSink{}
-	c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+	c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 		calls++
 		return processor.Result{Reply: SafeFallback}, nil
 	}), sink)
@@ -119,7 +119,7 @@ func TestTurn_RecoveryCancellationForbidsPost(t *testing.T) {
 			defer cancel()
 			calls := 0
 			sink := &processSink{}
-			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				calls++
 				if mode == "repeat canceled" && calls == 1 {
 					return processor.Result{Reply: "old reply"}, nil
@@ -155,7 +155,7 @@ func TestTurn_FallbackDeliveryNeverRetriesAndRetainsOnlySubmitted(t *testing.T) 
 			if submitted {
 				sink.postError = &messages.UnconfirmedSubmission{ID: "7", RequestKey: "fixture-key"}
 			}
-			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				calls++
 				return processor.Result{}, errors.New("PRIVATE workflow failure")
 			}), sink)
@@ -195,7 +195,7 @@ func TestTurn_RepeatRecoveryDoesNotReaskFallback(t *testing.T) {
 		t.Run(fmt.Sprintf("bytes_%d", len(reply)), func(t *testing.T) {
 			calls := 0
 			sink := &processSink{}
-			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange) (processor.Result, error) {
+			c, key := recoveryCore(t, recoveryRunner(func(context.Context, string, []window.Exchange, processor.Chat) (processor.Result, error) {
 				calls++
 				if calls == 1 {
 					return processor.Result{Reply: "old reply"}, nil
