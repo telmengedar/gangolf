@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/address"
-	"github.com/telmengedar/gangolf/ai-core/internal/chatfact"
 	"github.com/telmengedar/gangolf/ai-core/internal/messages"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
@@ -25,18 +23,8 @@ const (
 
 	outcomeAddressedElsewhere = "addressed-elsewhere"
 	outcomeTooShort           = "too-short"
-	outcomeChatFactWithheld   = "chat-fact-withheld"
 	repeatViolationWindow     = time.Hour
-
-	reasonChatFact = "chat-fact"
-	reasonRepeat   = "repeat"
 )
-
-// ChatFactLog is the message of the turn log line that reports the gate outcome and repeat verdict of one compose call.
-const ChatFactLog = "chat-fact gate"
-
-// ReaskLog is the message of the turn log line that reports why a draft was unusable and a fresh answer was requested.
-const ReaskLog = "unusable draft; requesting a fresh answer"
 
 // Messages is the online message API as the core uses it.
 type Messages interface {
@@ -125,13 +113,17 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	}
 	now := c.now()
 	c.pruneViolations(key, now)
-	chat := processor.ProjectChat(batch)
-	input, sent := c.withMuteNotice(key, batch.Input, chat)
+	notice := c.muteNotice(key)
+	input := batch.Input
+	if notice != "" {
+		input = appendNotice(input, notice)
+	}
+	chat := processor.RenderChat(batch, notice)
 	started := now
 	if ctx.Err() != nil {
 		return true
 	}
-	result, err := c.runner.Run(ctx, input, batch.History, sent)
+	result, err := c.runner.Run(ctx, input, batch.History, chat)
 	if ctx.Err() != nil {
 		return true
 	}
@@ -140,31 +132,25 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		return true
 	}
 	text, silent, fallback := c.prepareReply(key, result, err, "run failed")
-	text, reason, trimmed := c.gated(key, 1, text, silent || fallback, chat, batch.History)
-	if fallback || reason != "" {
+	if fallback || (!silent && repeated(text, batch.History)) {
 		if !fallback {
-			c.log.Info(ReaskLog, "service", key.Service, "channel", key.Channel, "outcome", reason+"-reask", "reason", reason, "violations", len(c.violations[key]))
+			c.log.Info("repeat detected; requesting a fresh answer", "service", key.Service, "channel", key.Channel, "outcome", "repeat-reask", "violations", len(c.violations[key]))
 		}
 		retryStarted := c.now()
 		if ctx.Err() != nil {
 			return true
 		}
-		retry, retryErr := c.runner.Run(ctx, input, batch.History, sent)
+		retry, retryErr := c.runner.Run(ctx, input, batch.History, chat)
 		took += c.now().Sub(retryStarted)
 		if ctx.Err() != nil || cancelledRun(retryErr) {
 			return true
 		}
 		text, silent, fallback = c.prepareReply(key, retry, retryErr, "direct recovery failed")
 		result = retry
-		text, reason, trimmed = c.gated(key, 2, text, silent || fallback, chat, batch.History)
-		switch reason {
-		case reasonChatFact:
-			c.logTurn(key, batch, took, 0, true, outcomeChatFactWithheld)
-			return true
-		case reasonRepeat:
+		if !silent && !fallback && repeated(text, batch.History) {
 			c.violations[key] = append(c.violations[key], c.now())
 			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", len(c.violations[key]), "window", repeatViolationWindow)
-			text, fallback, trimmed = SafeFallback, true, false
+			text, fallback = SafeFallback, true
 		}
 	}
 	if silent {
@@ -191,8 +177,6 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		kind := outcome(result, false)
 		if fallback {
 			kind = "neutral-degraded"
-		} else if trimmed {
-			kind = "trimmed"
 		}
 		c.logTurn(key, batch, took, len(text), false, kind)
 	}
@@ -217,40 +201,12 @@ func (c *Core) pruneViolations(key window.Key, now time.Time) {
 	}
 }
 
-func (c *Core) withMuteNotice(key window.Key, input string, chat processor.Chat) (string, processor.Chat) {
+func (c *Core) muteNotice(key window.Key) string {
 	count := len(c.violations[key])
 	if count == 0 {
-		return input, chat
+		return ""
 	}
-	notice := fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count)
-	chat.Current = append(slices.Clone(chat.Current), window.Said{Speaker: "Notice", Text: notice})
-	return appendNotice(input, notice), chat
-}
-
-func (c *Core) gated(key window.Key, call int, text string, skip bool, chat processor.Chat, history []window.Exchange) (string, string, bool) {
-	if skip {
-		return text, "", false
-	}
-	verdict := chatfact.Check(text, chat)
-	reason := ""
-	switch {
-	case verdict.Withheld:
-		reason = reasonChatFact
-	case repeated(verdict.Text, history):
-		reason = reasonRepeat
-	}
-	c.log.Info(ChatFactLog, "service", key.Service, "channel", key.Channel, "call", call, "outcome", gateOutcome(verdict), "classes", verdict.Classes, "repeat", reason == reasonRepeat)
-	return verdict.Text, reason, len(verdict.Classes) > 0 && !verdict.Withheld
-}
-
-func gateOutcome(verdict chatfact.Verdict) string {
-	switch {
-	case verdict.Withheld:
-		return "withheld"
-	case len(verdict.Classes) > 0:
-		return "trimmed"
-	}
-	return "pass"
+	return fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count)
 }
 
 func appendNotice(input, notice string) string {
@@ -372,7 +328,7 @@ func trimLead(text string) string {
 	return strings.TrimLeftFunc(text, func(r rune) bool { return r == '!' || unicode.IsSpace(r) })
 }
 
-var labelEnds = []string{":", " said:", " says:", " replied:", " replies:"}
+var labelEnds = []string{":", " (you):", " said:", " says:", " replied:", " replies:"}
 
 func stripLabel(text string, labels []string) (string, bool) {
 	for _, label := range labels {

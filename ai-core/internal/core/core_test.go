@@ -869,15 +869,15 @@ func TestRepeatedRetryIsWithheldAndMutesLaterPromptForOneHour(t *testing.T) {
 	if len(r.runner.calls) != 3 || !strings.Contains(r.runner.calls[2].input, "currently muted") || !strings.Contains(r.runner.calls[2].input, "1 times in the last hour") {
 		t.Fatalf("third call = %+v, want recent violation notice", r.runner.calls)
 	}
-	if current := r.runner.calls[2].chat.Current; len(current) != 2 || current[1].Speaker != "Notice" || !strings.Contains(current[1].Text, "1 times in the last hour") {
-		t.Fatalf("third call chat = %+v, want the notice as the last current entry", r.runner.calls[2].chat)
+	if transcript := r.runner.calls[2].chat.Transcript; !strings.HasSuffix(transcript, "\n\nYou violated your contract 1 times in the last hour and are currently muted. Your response is delivered only after you start following your task.") || !strings.Contains(transcript, ">>> vesper: second new question\n\n") {
+		t.Fatalf("third call chat = %q, want the notice as the closing paragraph below the pending line", transcript)
 	}
 
 	r.advance(time.Hour)
 	r.messages.add(channel, "vesper", "after decay", r.clock)
 	r.tick()
 	r.settle()
-	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") || len(r.runner.calls[3].chat.Current) != 1 {
+	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") || strings.Contains(r.runner.calls[3].chat.Transcript, "muted") {
 		t.Fatalf("fourth call = %+v, want expired violation notice", r.runner.calls)
 	}
 }
@@ -897,15 +897,5 @@ func TestSanitize_StripsSelfSpeechLabel(t *testing.T) {
 		if len(posts) != 1 || posts[0].text != want {
 			t.Errorf("reply %q: posts = %+v, want %q", reply, posts, want)
 		}
-	}
-}
-
-func TestSanitize_SpeechLabelOverAnEchoIsWithheld(t *testing.T) {
-	r := newRig(t)
-	r.bootstrap(t)
-	r.runner.result = processor.Result{Reply: "Gangolf said: what do you think about the new game"}
-	answerTurn(r, "what do you think about the new game")
-	if len(r.runner.calls) != 2 || len(r.messages.posts) != 0 {
-		t.Fatalf("calls = %d, posts = %+v, want the stripped echo withheld, re-asked once and not posted", len(r.runner.calls), r.messages.posts)
 	}
 }

@@ -9,12 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
-	"github.com/telmengedar/gangolf/ai-core/internal/window"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,21 +42,14 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 					t.Error("unexpected path")
 				}
 				var req struct {
-					Model     string `json:"model"`
-					Arguments struct {
-						Message       []window.Said `json:"message"`
-						History       []window.Said `json:"history"`
-						PreviousReply []string      `json:"previous_reply"`
-					} `json:"arguments"`
+					Model     string            `json:"model"`
+					Arguments map[string]string `json:"arguments"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
 				}
-				if req.Model != wantModel || len(req.Arguments.Message) != 1 || req.Arguments.Message[0] != (window.Said{Speaker: "Ada", Text: "correction: current fact"}) || len(req.Arguments.History) != 1 {
+				if req.Model != wantModel || !reflect.DeepEqual(req.Arguments, map[string]string{"transcript": "Mara: old fact\nGangolf (you): old reply\n>>> Ada: correction: current fact", "addressees": "Ada"}) {
 					t.Errorf("actual core input=%+v", req)
-				}
-				if !slices.Equal(req.Arguments.PreviousReply, []string{"old reply"}) {
-					t.Error("actual private adapter lost assistant provenance")
 				}
 				if !reply {
 					w.WriteHeader(422)
@@ -67,7 +59,7 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				io.WriteString(w, `{"process":{"id":81,"name":"private","hash":"`+strings.Repeat("a", 64)+`"},"status":"completed","output":{"reply":"Gangolf: corrected answer","silent":false},"trace":[{"key":"check_draft","outcome":"ACCEPT","private":"CAPTURE_ONLY"}]}`)
 			}))
 			defer server.Close()
-			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 10, History: []line{{Speaker: "Mara", Text: "old fact"}, {Speaker: "GangolfBot", Text: "old reply", Own: true}}, Messages: []line{{Speaker: "Ada", Text: "correction: current fact"}}})
+			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, TimeoutSeconds: 10, History: []line{{Speaker: "Mara", Text: "old fact"}, {Speaker: "GangolfBot", Text: "old reply", Own: true}}, Messages: []line{{Speaker: "Ada", Text: "correction: current fact"}}})
 			var out strings.Builder
 			if err := execute(strings.NewReader(string(input)), &out); err != nil {
 				t.Fatal(err)
@@ -109,14 +101,14 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 func TestExecute_InvalidModel_RejectsBeforeNetwork(t *testing.T) {
 	t.Setenv("PROCESSOR_MODEL", " private-model ")
 	var output strings.Builder
-	err := execute(strings.NewReader(`{"baseURL":"http://127.0.0.1:1","processId":81,"personaId":92,"timeoutSeconds":1,"messages":[{"speaker":"Ada","text":"hello"}]}`), &output)
+	err := execute(strings.NewReader(`{"baseURL":"http://127.0.0.1:1","processId":81,"timeoutSeconds":1,"messages":[{"speaker":"Ada","text":"hello"}]}`), &output)
 	if err == nil || !strings.Contains(err.Error(), "PROCESSOR_MODEL") || strings.Contains(err.Error(), "private-model") || output.Len() != 0 {
 		t.Fatal("invalid model did not fail before execution")
 	}
 }
 
 func TestExecute_InvalidOrUnboundedInput_RejectsBeforeNetwork(t *testing.T) {
-	for _, raw := range []string{`{}`, `{"baseURL":"http://user:secret@localhost","processId":81,"personaId":92,"timeoutSeconds":1,"messages":[{"speaker":"Ada","text":"x"}]}`, `{"baseURL":"http://localhost","processId":81,"personaId":92,"timeoutSeconds":181,"messages":[{"speaker":"Ada","text":"x"}]}`, `{} {}`} {
+	for _, raw := range []string{`{}`, `{"baseURL":"http://user:secret@localhost","processId":81,"timeoutSeconds":1,"messages":[{"speaker":"Ada","text":"x"}]}`, `{"baseURL":"http://localhost","processId":81,"timeoutSeconds":181,"messages":[{"speaker":"Ada","text":"x"}]}`, `{} {}`} {
 		var out strings.Builder
 		if err := execute(strings.NewReader(raw), &out); err == nil || out.Len() != 0 {
 			t.Fatal("invalid input accepted")
@@ -172,7 +164,7 @@ func TestExecute_CapturedMalformedOrOversizedResponse_DegradesAfterOneRecovery(t
 				io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 10, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
+			input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, TimeoutSeconds: 10, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
 			var out strings.Builder
 			if err := execute(bytes.NewReader(input), &out); err != nil {
 				t.Fatal(err)
@@ -217,7 +209,7 @@ func TestExecute_CancelledResponse_CapturesFailureWithoutPost(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, PersonaID: 92, TimeoutSeconds: 3, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
+	input, _ := json.Marshal(request{BaseURL: server.URL, ProcessID: 81, LiveProcessIDs: []int64{7001, 7002}, TimeoutSeconds: 3, Messages: []line{{Speaker: "Ada", Text: "answer this"}}})
 	var out strings.Builder
 	if err := execute(bytes.NewReader(input), &out); err != nil {
 		t.Fatal(err)
@@ -237,7 +229,7 @@ func TestExecute_CancelledResponse_CapturesFailureWithoutPost(t *testing.T) {
 func TestRoundTrip_CancelledTransport_PreservesAdapterCause(t *testing.T) {
 	calls := 0
 	capture := &captureTransport{base: responseTransport(func(r *http.Request) (*http.Response, error) { calls++; return nil, context.Canceled })}
-	result, err := processor.NewProcess("http://private.invalid", 81, 92, processor.DefaultModel, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil, processor.Chat{})
+	result, err := processor.NewProcess("http://private.invalid", 81, processor.DefaultModel, &http.Client{Transport: capture}).Run(context.Background(), "Ada: query", nil, processor.Chat{})
 	if calls != 1 || !errors.Is(err, context.Canceled) || result != (processor.Result{}) || len(capture.exchanges) != 1 || capture.exchanges[0].CaptureError != "transport" {
 		t.Fatal("transport cancellation changed")
 	}

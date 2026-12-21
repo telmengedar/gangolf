@@ -56,7 +56,6 @@ func TestProcessors_AbsentModel_SelectsGangolfDefaultInsteadOfSharedFallback(t *
 			}
 			if workflow {
 				values["PROCESSOR_PROCESS_ID"] = "81"
-				values["PROCESSOR_PERSONA_ID"] = "92"
 			}
 			cfg, err := loadConfig(env(values))
 			if err != nil {
@@ -163,7 +162,6 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				if mode == "workflow" {
 					values["PROCESSOR_PROCESS_ID"] = "81"
-					values["PROCESSOR_PERSONA_ID"] = "92"
 					values["PROCESSOR_THOUGHT_PROCESS_ID"] = "82"
 				}
 				cfg, err := loadConfig(env(values))
@@ -172,7 +170,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				runner, reviewer := processors(cfg)
 				history := []window.Exchange{{Input: "Ada: previous input", Reply: "previous ordinary reply"}}
-				if _, err := runner.Run(context.Background(), "Ada: current input", history, processor.ProjectChat(window.Batch{Lines: []window.Utterance{{Speaker: "Ada", Text: "current input"}}})); err != nil {
+				if _, err := runner.Run(context.Background(), "Ada: current input", history, processor.RenderChat(window.Batch{Lines: []window.Utterance{{Speaker: "Ada", Text: "current input"}}}, "")); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := reviewer.Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: "current input"}}, history, "ordinary answer"); err != nil {
@@ -187,10 +185,11 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 					}
 				}
 				if mode == "workflow" {
-					var args map[string]json.RawMessage
-					if err := json.Unmarshal(requests[0]["arguments"], &args); err != nil || len(args) != 4 || string(args["message"]) != `[{"speaker":"Ada","text":"current input"}]` || string(args["persona"]) != "92" || args["model"] != nil {
+					var chatArgs map[string]string
+					if err := json.Unmarshal(requests[0]["arguments"], &chatArgs); err != nil || len(chatArgs) != 2 || chatArgs["transcript"] != ">>> Ada: current input" || chatArgs["addressees"] != "Ada" {
 						t.Fatal("chat admissions changed or model entered arguments")
 					}
+					var args map[string]json.RawMessage
 					args = nil
 					if err := json.Unmarshal(requests[1]["arguments"], &args); err != nil || len(args) != 3 || args["latest"] == nil || args["assistantReply"] == nil || string(requests[1]["processId"]) != "82" {
 						t.Fatal("thought admissions or binding lost")
@@ -222,7 +221,6 @@ func TestProcessorModel_SelectionFailureDoesNotFallback(t *testing.T) {
 			values := map[string]string{"GANGOLF_API_KEY": "test.key", "GANGOLF_TWITCH_BOT_USER_ID": "99", "GANGOLF_CHANNELS": "Twitch/123", "PROCESSOR_URL": server.URL, "PROCESSOR_MEMORY_CONFIG": "7", "PROCESSOR_MODEL": "explicit/model:tag"}
 			if workflow {
 				values["PROCESSOR_PROCESS_ID"] = "81"
-				values["PROCESSOR_PERSONA_ID"] = "92"
 			}
 			cfg, err := loadConfig(env(values))
 			if err != nil {

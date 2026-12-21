@@ -9,7 +9,7 @@ import (
 )
 
 func guardRequest(fake *fakeProcessor, processID int64, live []int64) request {
-	return request{BaseURL: fake.server.URL, ProcessID: processID, LiveProcessIDs: live, PersonaID: 92, TimeoutSeconds: 10, Turns: [][]line{{{Speaker: "Ada", Text: "one"}}}}
+	return request{BaseURL: fake.server.URL, ProcessID: processID, LiveProcessIDs: live, TimeoutSeconds: 10, Turns: [][]line{{{Speaker: "Ada", Text: "one"}}}}
 }
 
 func executeRequest(t *testing.T, req request) (string, error) {

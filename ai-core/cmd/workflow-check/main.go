@@ -39,7 +39,6 @@ type request struct {
 	BaseURL        string   `json:"baseURL"`
 	ProcessID      int64    `json:"processId"`
 	LiveProcessIDs []int64  `json:"liveProcessIds"`
-	PersonaID      int64    `json:"personaId"`
 	History        []line   `json:"history"`
 	Messages       []line   `json:"messages"`
 	Turns          [][]line `json:"turns"`
@@ -56,9 +55,6 @@ type call struct {
 	ErrorStatus int               `json:"errorStatus,omitempty"`
 	Delivered   string            `json:"delivered"`
 	Outcome     string            `json:"outcome"`
-	Gate        string            `json:"gate,omitempty"`
-	Repeat      bool              `json:"repeat,omitempty"`
-	Reason      string            `json:"reason,omitempty"`
 }
 type post struct {
 	Turn    int    `json:"turn"`
@@ -91,46 +87,27 @@ type scriptedTurn struct {
 	last   time.Time
 }
 
-func (r *recordingRunner) settle(posts []post, gates *gateRecorder) {
+func (r *recordingRunner) settle(posts []post) {
 	delivered := map[int]string{}
 	for _, p := range posts {
 		delivered[p.Turn] = p.Text
 	}
-	first, last := map[int]int{}, map[int]int{}
+	last := map[int]int{}
 	for i, record := range r.calls {
-		if _, seen := first[record.Turn]; !seen {
-			first[record.Turn] = i
-		}
 		last[record.Turn] = i
 	}
 	for turn, i := range last {
-		var final *gateEntry
-		for _, entry := range gates.gates[turn] {
-			if index := first[turn] + entry.call - 1; index >= first[turn] && index <= i {
-				r.calls[index].Gate, r.calls[index].Repeat = entry.outcome, entry.repeat
-			}
-			if entry.call == i-first[turn]+1 {
-				final = &entry
-			}
-		}
-		if i > first[turn] {
-			r.calls[i].Reason = gates.reasons[turn]
-		}
 		text, posted := delivered[turn]
-		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, text, final)
+		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, text)
 	}
 }
 
-func finalOutcome(posted bool, text string, final *gateEntry) string {
+func finalOutcome(posted bool, text string) string {
 	switch {
 	case posted && text == core.SafeFallback:
 		return "fallback"
-	case posted && final != nil && final.outcome == "trimmed":
-		return "trimmed"
 	case posted:
 		return "delivered"
-	case final != nil && final.outcome == "withheld":
-		return "withheld"
 	}
 	return "silent"
 }
@@ -152,6 +129,9 @@ type sink struct {
 }
 
 func (s *sink) Post(_ context.Context, key window.Key, text string) (messages.Receipt, error) {
+	if next := int(s.delivered.Load()); next < len(s.turns) && len(s.turns[next].during) > 0 {
+		s.clock.AdvanceTo(s.turns[next].during[len(s.turns[next].during)-1].Time)
+	}
 	s.posts = append(s.posts, post{int(s.delivered.Load()), key.Service, key.Channel, text})
 	return messages.Receipt{}, nil
 }
@@ -249,7 +229,7 @@ func execute(input io.Reader, output io.Writer) error {
 	}
 	turns := req.conversation()
 	endpoint, err := url.Parse(req.BaseURL)
-	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.PersonaID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.targetsProduction() {
+	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.targetsProduction() {
 		return fmt.Errorf("invalid harness binding or bound")
 	}
 	for index, turn := range turns {
@@ -313,11 +293,10 @@ func execute(input io.Reader, output io.Writer) error {
 		s.turns = append(s.turns, scripted)
 	}
 	capture := &captureTransport{base: http.DefaultTransport, exchanges: []processExchange{}}
-	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, req.PersonaID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), sink: s, calls: []call{}}
+	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), sink: s, calls: []call{}}
 	var logs strings.Builder
-	gates := &gateRecorder{Handler: slog.NewTextHandler(&logs, nil), turn: &s.delivered, gates: map[int][]gateEntry{}, reasons: map[int]string{}}
-	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(gates), clock.Now).Run(ctx)
-	runner.settle(s.posts, gates)
+	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(slog.NewTextHandler(&logs, nil)), clock.Now).Run(ctx)
+	runner.settle(s.posts)
 	return json.NewEncoder(output).Encode(struct {
 		Completed        bool              `json:"completed"`
 		LiveProcessIDs   []int64           `json:"liveProcessIds"`

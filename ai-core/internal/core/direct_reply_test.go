@@ -37,14 +37,14 @@ func TestTurn_IntermediateFailure_RecoversWithOriginalAdmissions(t *testing.T) {
 	now := time.Now()
 	sink := &processSink{}
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Ada", Text: "Gangolf, der korrigierte Plan gilt.", Time: now}}, now)
 	c.turn(context.Background(), key)
 	if len(requests) != 2 {
 		t.Fatalf("workflow failure must reach exactly one direct recovery; requests=%d", len(requests))
 	}
-	if !reflect.DeepEqual(requests[0]["message"], requests[1]["message"]) || !reflect.DeepEqual(requests[0]["history"], requests[1]["history"]) || requests[0]["persona"] != requests[1]["persona"] {
-		t.Fatal("recovery changed original admissions or did not select direct generation")
+	if !reflect.DeepEqual(requests[0], map[string]any{"transcript": ">>> Ada: Gangolf, der korrigierte Plan gilt.", "addressees": "Ada"}) || !reflect.DeepEqual(requests[0], requests[1]) {
+		t.Fatalf("recovery changed original admissions or did not select direct generation: %v", requests)
 	}
 	if len(sink.posts) != 1 || sink.posts[0] != "Dann nehmen wir den korrigierten Plan." {
 		t.Fatalf("posts=%q", sink.posts)
@@ -102,7 +102,7 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 				now := time.Now()
 				key := window.Key{Service: "Twitch", Channel: "101"}
 				sink := &processSink{}
-				c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+				c := New(Config{}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 				c.memoryJobs = make(chan memoryJob, 1)
 				c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Ada", Text: "Der ursprüngliche Vorschlag gilt.", Time: now.Add(-time.Minute)}}, now)
 				c.windows.RecordReply(c.windows.Take(key), "Schon besprochen.", "", false, now, now)
@@ -112,7 +112,8 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 					t.Fatalf("bounded identical recovery failed: %d requests", len(requests))
 				}
 				args := requests[0]["arguments"].(map[string]any)
-				if len(args) != 4 || args["persona"] != float64(92) || !reflect.DeepEqual(args["message"], []any{map[string]any{"speaker": "Bea", "text": "Gangolf, was gilt?"}}) || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
+				wantArgs := map[string]any{"transcript": "Ada: Der ursprüngliche Vorschlag gilt.\nGangolf (you): Schon besprochen.\n>>> Bea: Gangolf, was gilt?", "addressees": "Bea"}
+				if !reflect.DeepEqual(args, wantArgs) || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
 					t.Fatal("original request ABI or selector changed")
 				}
 				want := SafeFallback

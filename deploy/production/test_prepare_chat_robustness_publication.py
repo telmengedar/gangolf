@@ -474,12 +474,9 @@ class Attempt2PublicationTests(unittest.TestCase):
 
 
 class DirectPublicationTests(unittest.TestCase):
-    candidate_name = 'chat-direct-reply-candidate.json'
-    rollback_chat = 153229
-
     @classmethod
     def setUpClass(cls):
-        cls.path = pub.DEFAULT_CANDIDATE.with_name(cls.candidate_name)
+        cls.path = pub.DEFAULT_CANDIDATE.with_name('chat-direct-reply-candidate.json')
         cls.candidate = pub.strict_json(cls.path.read_bytes())
         cls.source = pub.strict_json(cls.path.with_name('chat-direct-reply-source.json').read_bytes())
         cls.owned = set(cls.candidate['artifact']['ownedNodeIds'])
@@ -525,7 +522,7 @@ class DirectPublicationTests(unittest.TestCase):
                 self.assertEqual(before['content'], row['content'])
         self.assertEqual({key: mapping[value] for key, value in self.candidate['artifact']['sourceToCandidateIds'].items()},
                          result['backendEnvelope']['artifact']['sourceToCandidateIds'])
-        self.assertEqual({'chat': self.rollback_chat, 'thought': 153055, 'persona': 148925}, result['rollbackSelectors'])
+        self.assertEqual({'chat': 153229, 'thought': 153055, 'persona': 148925}, result['rollbackSelectors'])
         self.assertEqual(original, (pub.encoded(self.candidate), pub.encoded(self.source)))
         for field in ('mapping', 'private', 'protection', 'root', 'edge'):
             bad = copy.deepcopy(result)
@@ -613,27 +610,6 @@ class DirectPublicationTests(unittest.TestCase):
                 run = subprocess.run(common + ['--' + name, str(changed), '--output', str(target)], capture_output=True)
                 self.assertNotEqual(0, run.returncode)
                 self.assertFalse(target.exists())
-
-
-class TranscriptPublicationTests(DirectPublicationTests):
-    candidate_name = 'chat-transcript-candidate.json'
-    rollback_chat = 153587
-
-    def test_transcript_family_and_selected_workflow_ids_are_reserved(self):
-        self.assertEqual(4, pub.family(self.candidate))
-        self.assertEqual(3, pub.family(pub.strict_json(self.path.with_name('chat-direct-reply-candidate.json').read_bytes())))
-        for selected in (153587, 153588, 153589, 153590, 153591):
-            mapping = self.mapping()
-            mapping[min(self.owned)] = selected
-            with self.subTest(selected=selected), self.assertRaisesRegex(ValueError, 'collide'):
-                pub.prepare(self.candidate, self.source, mapping)
-        mapping = self.mapping()
-        mapping[min(self.owned)] = 153592
-        pub.prepare(self.candidate, self.source, mapping)
-        result = pub.prepare(self.candidate, self.source, self.mapping(), True)
-        self.assertEqual([153587, 153229, 152812, 152800], result['retainedRollbackRoots'])
-        self.assertEqual(pub.TRANSCRIPT_CANDIDATE_SHA256, result['candidateSha256'])
-        self.assertEqual('0cb9aef9b44541abe4fb323800b3eeaa237e5e37036b46b117d3d9baa8b623f1', result['sourceSnapshotSha256'])
 
 
 if __name__ == '__main__':

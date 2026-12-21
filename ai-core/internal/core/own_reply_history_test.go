@@ -62,7 +62,7 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 				})
 			}))
 			t.Cleanup(process.Close)
-			f := newLiveRig(t, processor.NewProcess(process.URL, 50, 51, processor.DefaultModel, process.Client()), nil)
+			f := newLiveRig(t, processor.NewProcess(process.URL, 50, processor.DefaultModel, process.Client()), nil)
 			f.submission.Store(scenario.submitted)
 			f.failPost.Store(scenario.failed)
 			if scenario.duringPost {
@@ -102,29 +102,17 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 			case <-time.After(4 * time.Second):
 				t.Fatal("second workflow request did not arrive")
 			}
-			if !reflect.DeepEqual(second["message"], []any{map[string]any{"speaker": "Mara", "text": "second trigger"}}) {
-				t.Fatal("second request answered an echo or in-run observation")
-			}
-			history, ok := second["history"].([]any)
-			wantLines := 1
+			want := []string{"Mara: first trigger"}
 			if scenario.concurrent {
-				wantLines++
+				want = append(want, "Mara: arrived while the first answer was generated")
 			}
-			if !ok || len(history) != wantLines {
-				t.Fatalf("second request history lines=%v", second["history"])
+			if !scenario.failed {
+				want = append(want, "Gangolf (you): The first answer belongs to Gangolf.")
 			}
-			if !reflect.DeepEqual(history[0], map[string]any{"speaker": "Mara", "text": "first trigger"}) {
-				t.Fatal("reply attached to input the first workflow never saw")
-			}
-			wantPrevious := []any{"The first answer belongs to Gangolf."}
-			if scenario.failed {
-				wantPrevious = []any{}
-			}
-			if !reflect.DeepEqual(second["previous_reply"], wantPrevious) {
-				t.Fatalf("second request previous_reply=%v, want %v", second["previous_reply"], wantPrevious)
-			}
-			if scenario.concurrent && !reflect.DeepEqual(history[1], map[string]any{"speaker": "Mara", "text": "arrived while the first answer was generated"}) {
-				t.Fatal("in-run context lost or attributed as answered")
+			want = append(want, ">>> Mara: second trigger")
+			wantArguments := map[string]any{"transcript": strings.Join(want, "\n"), "addressees": "Mara"}
+			if !reflect.DeepEqual(second, wantArguments) {
+				t.Fatalf("second request arguments=%v, want %v", second, wantArguments)
 			}
 		})
 	}

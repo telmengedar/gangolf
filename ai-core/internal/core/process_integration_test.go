@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,26 +54,16 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var requests []struct {
-				Arguments struct {
-					Message       []window.Said `json:"message"`
-					History       []window.Said `json:"history"`
-					PreviousReply []string      `json:"previous_reply"`
-				} `json:"arguments"`
-			}
+			var requests []map[string]string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/process-runs" {
 					t.Error("legacy fallback requested")
 				}
 				var req struct {
-					Arguments struct {
-						Message       []window.Said `json:"message"`
-						History       []window.Said `json:"history"`
-						PreviousReply []string      `json:"previous_reply"`
-					} `json:"arguments"`
+					Arguments map[string]string `json:"arguments"`
 				}
 				json.NewDecoder(r.Body).Decode(&req)
-				requests = append(requests, req)
+				requests = append(requests, req.Arguments)
 				w.WriteHeader(tc.status)
 				if tc.status != 200 {
 					io.WriteString(w, `{"status":"failed","error":{"code":"invalid_transition","message":"private checker feedback"},"output":`+tc.output+`}`)
@@ -87,21 +76,18 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 			var logs strings.Builder
 			now := time.Now()
 			key := window.Key{Service: "Twitch", Channel: "101"}
-			c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(&logs, nil)), func() time.Time { return now })
+			c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(&logs, nil)), func() time.Time { return now })
 			c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "Ada lives in Bonn", Time: now.Add(-time.Minute)}, {ID: "2", Key: key, Own: true, Speaker: "GangolfBot", Text: "previous reply", Time: now.Add(-50 * time.Second)}}, now)
 			c.windows.MarkAllAnswered()
 			c.windows.Ingest([]window.Line{{ID: "3", Key: key, Speaker: "Ada", Text: "correction: I live in Köln", Time: now.Add(-4 * time.Second)}, {ID: "4", Key: key, Speaker: "Mara", Text: "Gangolf, where does Ada live?", Time: now.Add(-3 * time.Second)}}, now)
 			if !c.turn(context.Background(), key) {
 				t.Fatal("turn did not execute")
 			}
-			wantMessage := []window.Said{{Speaker: "Ada", Text: "correction: I live in Köln"}, {Speaker: "Mara", Text: "Gangolf, where does Ada live?"}}
-			if len(requests) != tc.calls || !reflect.DeepEqual(requests[0].Arguments.Message, wantMessage) || len(requests[0].Arguments.History) != 1 {
+			wantArguments := map[string]string{"transcript": "Mara: Ada lives in Bonn\nGangolf (you): previous reply\n>>> Ada: correction: I live in Köln\n>>> Mara: Gangolf, where does Ada live?", "addressees": "Ada and Mara"}
+			if len(requests) != tc.calls || !reflect.DeepEqual(requests[0], wantArguments) {
 				t.Fatalf("actual workflow input/calls=%+v", requests)
 			}
-			if requests[0].Arguments.History[0] != (window.Said{Speaker: "Mara", Text: "Ada lives in Bonn"}) || !slices.Equal(requests[0].Arguments.PreviousReply, []string{"previous reply"}) {
-				t.Fatal("trusted own reply provenance lost in actual core request")
-			}
-			if tc.calls == 2 && !reflect.DeepEqual(requests[1].Arguments.Message, requests[0].Arguments.Message) {
+			if tc.calls == 2 && !reflect.DeepEqual(requests[1], requests[0]) {
 				t.Fatal("repeat reask contract lost")
 			}
 			if tc.post != "" {
@@ -142,7 +128,7 @@ func TestTurn_CancelledProcess_ForbidsDelivery(t *testing.T) {
 	sink := &processSink{}
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{BotName: "GangolfBot"}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "Gangolf, answer me", Time: now.Add(-3 * time.Second)}}, now)
 	c.turn(ctx, key)
 	if calls != 1 || ctx.Err() == nil {
@@ -172,7 +158,7 @@ func TestTurn_AcceptedPostCancellation_RetainsReply(t *testing.T) {
 			}
 			now := time.Now()
 			key := window.Key{Service: "Twitch", Channel: "101"}
-			c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+			c := New(Config{}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 			c.windows.Ingest([]window.Line{{ID: "1", Key: key, Speaker: "Mara", Text: "first", Time: now}}, now)
 			c.turn(ctx, key)
 			if ctx.Err() == nil || len(sink.posts) != 1 {
@@ -207,7 +193,7 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 	sink := &processSink{}
 	now := time.Now()
 	key := window.Key{Service: "Twitch", Channel: "101"}
-	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
+	c := New(Config{}, sink, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	c.windows.Ingest([]window.Line{
 		{ID: "1", Key: key, Speaker: "Ada", Text: "previous failure question", Time: now.Add(-time.Minute)},
 		{ID: "2", Key: key, Own: true, Speaker: "GangolfBot", Text: SafeFallback, Time: now.Add(-50 * time.Second)},
@@ -219,17 +205,11 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 	if !c.turn(context.Background(), key) || len(requests) != 2 || len(sink.posts) != 1 || sink.posts[0] != "fresh supported answer" {
 		t.Fatal("normal/reask workflow not exercised")
 	}
-	wantHistory := []any{
-		map[string]any{"speaker": "Ada", "text": "previous failure question"},
-		map[string]any{"speaker": "Bea", "text": "previous ordinary question"},
-	}
+	wantArguments := map[string]any{"transcript": "Ada: previous failure question\nBea: previous ordinary question\nGangolf (you): previous reply\n>>> Ada: Gangolf, answer this question", "addressees": "Ada"}
 	for i, args := range requests {
-		if !reflect.DeepEqual(args["history"], wantHistory) || !reflect.DeepEqual(args["previous_reply"], []any{"previous reply"}) {
-			t.Fatalf("request %d history=%v, want the operational notice omitted and the ordinary reply kept as the own line", i, args["history"])
+		if !reflect.DeepEqual(args, wantArguments) {
+			t.Fatalf("request %d arguments=%v, want the operational notice omitted and the ordinary reply kept as the own line", i, args)
 		}
-	}
-	if !reflect.DeepEqual(requests[1]["message"], requests[0]["message"]) {
-		t.Fatal("repeat input not exercised")
 	}
 	c.windows.Ingest([]window.Line{{ID: "6", Key: key, Speaker: "Ada", Text: "follow up", Time: now.Add(time.Second)}}, now.Add(time.Second))
 	original := c.windows.Take(key).History

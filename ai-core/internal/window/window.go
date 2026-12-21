@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,11 +44,11 @@ type Exchange struct {
 	Reply string
 }
 
-// Said is one chat line as a workflow sees it; Own marks Gangolf's own reply.
+// Said is one earlier chat line in time order; Own marks Gangolf's own message.
 type Said struct {
-	Speaker string `json:"speaker"`
-	Text    string `json:"text"`
-	Own     bool   `json:"self,omitempty"`
+	Speaker string
+	Text    string
+	Own     bool
 }
 
 // Utterance is one pending line as a speaker and a text.
@@ -270,15 +271,20 @@ func (w *Windows) Take(key Key) Batch {
 	return batch
 }
 
+type botLine struct {
+	text string
+	at   time.Time
+}
+
 type turnGroup struct {
 	users []*entry
-	bot   []string
+	bot   []botLine
 }
 
 func groups(entries []*entry) []turnGroup {
 	var result []turnGroup
 	var user []*entry
-	var bot []string
+	var bot []botLine
 	flush := func() {
 		if len(user) > 0 {
 			result = append(result, turnGroup{users: user, bot: bot})
@@ -293,9 +299,9 @@ func groups(entries []*entry) []turnGroup {
 		case e.bot:
 			if len(user) == 0 && len(result) > 0 {
 				last := &result[len(result)-1]
-				last.bot = append(last.bot, e.Text)
+				last.bot = append(last.bot, botLine{e.Text, e.Time})
 			} else {
-				bot = append(bot, e.Text)
+				bot = append(bot, botLine{e.Text, e.Time})
 			}
 		default:
 			if len(bot) > 0 {
@@ -303,7 +309,7 @@ func groups(entries []*entry) []turnGroup {
 			}
 			user = append(user, e)
 			if e.reply != nil {
-				bot = append(bot, e.reply.text)
+				bot = append(bot, botLine{e.reply.text, e.reply.acceptedAt})
 				flush()
 			}
 		}
@@ -319,21 +325,45 @@ func history(entries []*entry) []Exchange {
 		for i, e := range g.users {
 			lines[i] = speak(e)
 		}
-		exchanges = append(exchanges, Exchange{Input: strings.Join(lines, "\n"), Reply: strings.Join(g.bot, "\n")})
+		replies := make([]string, len(g.bot))
+		for i, b := range g.bot {
+			replies[i] = b.text
+		}
+		exchanges = append(exchanges, Exchange{Input: strings.Join(lines, "\n"), Reply: strings.Join(replies, "\n")})
 	}
 	return exchanges
 }
 
 func recent(entries []*entry) []Said {
-	said := []Said{}
+	type stamped struct {
+		said Said
+		at   time.Time
+	}
+	var items []stamped
 	all := groups(entries)
 	for _, g := range all[max(0, len(all)-ExchangeLimit):] {
 		for _, e := range g.users {
-			said = append(said, Said{Speaker: e.Speaker, Text: e.Text})
+			items = append(items, stamped{Said{Speaker: e.Speaker, Text: e.Text}, e.Time})
 		}
-		if len(g.bot) > 0 {
-			said = append(said, Said{Text: strings.Join(g.bot, "\n"), Own: true})
+		for _, b := range g.bot {
+			items = append(items, stamped{Said{Text: b.text, Own: true}, b.at})
 		}
+	}
+	slices.SortStableFunc(items, func(a, b stamped) int {
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		switch {
+		case a.said.Own == b.said.Own:
+			return 0
+		case a.said.Own:
+			return 1
+		}
+		return -1
+	})
+	said := make([]Said, len(items))
+	for i, item := range items {
+		said[i] = item.said
 	}
 	return said
 }

@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
@@ -11,6 +13,8 @@ import (
 )
 
 const SafeFallback = processor.ConversationalFallback
+
+const placeholderWordLimit = 4
 
 func cancelledRun(err error) bool {
 	return errors.Is(err, context.Canceled)
@@ -29,7 +33,7 @@ func (c *Core) prepareReply(key window.Key, result processor.Result, err error, 
 		return SafeFallback, false, true
 	}
 	text = sanitize(result.Reply, c.labels)
-	reason := unsafeReplyReason(text)
+	reason := unsafeReplyReason(text, c.windows.Roster(key))
 	if reason != "" {
 		c.log.Warn("unsafe reply replaced", "service", key.Service, "channel", key.Channel, "reason", reason, "replyBytes", len(text))
 		return SafeFallback, false, true
@@ -40,7 +44,7 @@ func (c *Core) prepareReply(key window.Key, result processor.Result, err error, 
 	return text, false, text == SafeFallback
 }
 
-func unsafeReplyReason(text string) string {
+func unsafeReplyReason(text string, roster []string) string {
 	switch {
 	case !utf8.ValidString(text):
 		return "invalid-utf8"
@@ -50,7 +54,27 @@ func unsafeReplyReason(text string) string {
 		return "control-character"
 	case utf8.RuneCountInString(text) > 500:
 		return "too-long"
+	case isPlaceholder(text):
+		return "placeholder"
+	case startsWithSpeakerLabel(text, roster):
+		return "speaker-label"
 	default:
 		return ""
 	}
+}
+
+func isPlaceholder(text string) bool {
+	cased := false
+	for _, r := range text {
+		if unicode.IsLower(r) {
+			return false
+		}
+		cased = cased || unicode.IsUpper(r)
+	}
+	return cased && words(text) < placeholderWordLimit
+}
+
+func startsWithSpeakerLabel(text string, roster []string) bool {
+	name, _, labelled := strings.Cut(text, ":")
+	return labelled && slices.Contains(roster, strings.ToLower(name))
 }

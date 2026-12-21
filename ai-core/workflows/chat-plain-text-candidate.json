@@ -1,0 +1,130 @@
+{
+  "artifact": {
+    "borrowedMemberIds": [],
+    "designNode": 44350,
+    "expectedLinks": 3,
+    "expectedRootMembers": 4,
+    "nativeValidation": "unverified; needs the processor user-message template capability (task 44349) and the final role name of the user template edge before any publication",
+    "ownedNodeIds": [
+      900551500001,
+      900551500003,
+      900551500004,
+      900551500005,
+      900551500006
+    ],
+    "sourceIdsMustNotBeOverwritten": true,
+    "state": "source-only",
+    "systemTemplateProvenance": {
+      "generatorSha256": "b66c6034d79196d536e9753eda17031ade31ee02c599ceccb8f803e329f8ac95",
+      "measurement": 44342,
+      "personaSha256": "8485a1e02add66c70d814981da4081458216f3621d2e6fb869022194a8e984d9",
+      "rewritesPersonaNode": 148925,
+      "section": "2.1"
+    }
+  },
+  "externalNodes": [],
+  "links": [
+    {
+      "context": "{\"kind\":\"process-reference\",\"role\":\"prompt\"}",
+      "linkType": "Unidirectional",
+      "sourceId": 900551500005,
+      "targetId": 900551500003
+    },
+    {
+      "context": "{\"kind\":\"process-reference\",\"role\":\"user-prompt\"}",
+      "linkType": "Unidirectional",
+      "sourceId": 900551500006,
+      "targetId": 900551500003
+    },
+    {
+      "context": "{\"default\":true,\"kind\":\"process-transition\"}",
+      "linkType": "Unidirectional",
+      "sourceId": 900551500003,
+      "targetId": 900551500004
+    }
+  ],
+  "members": {
+    "900551500003": {
+      "access": "Read, Write",
+      "bytes": 346,
+      "content": "{\"context\":[{\"key\":\"transcript\",\"required\":true,\"value\":{\"path\":\"transcript\",\"source\":\"argument\"}},{\"key\":\"addressees\",\"required\":true,\"value\":{\"path\":\"addressees\",\"source\":\"argument\"}}],\"exports\":{\"draft\":{\"path\":\"reply\",\"source\":\"result\"}},\"key\":\"compose_response\",\"kind\":\"judgement\",\"model\":\"qwen4:35b-a3b-q4_K_M\",\"thinking\":false,\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900551500003,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf direct chat plain-text compose",
+      "ownerId": 3,
+      "sha256": "fd9806b6d9e8f01afa055e1d2983f000fb2c6e811c23b266779ef4562e18c5ce",
+      "skipEmbedding": true,
+      "type": "process-step",
+      "x": 0,
+      "y": 0
+    },
+    "900551500004": {
+      "access": "Read, Write",
+      "bytes": 122,
+      "content": "{\"key\":\"return_draft\",\"kind\":\"return\",\"output\":{\"reply\":{\"path\":\"draft\",\"source\":\"transport\"},\"silent\":false},\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-12T22:42:57.1759740",
+      "id": 900551500004,
+      "lastUpdate": "2026-12-12T22:45:34.0179080",
+      "name": "Gangolf direct chat 153234",
+      "ownerId": 3,
+      "sha256": "8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3",
+      "skipEmbedding": true,
+      "type": "process-step",
+      "x": 0,
+      "y": 0
+    },
+    "900551500005": {
+      "access": "Read, Write",
+      "bytes": 2472,
+      "content": "You are Gangolf, a regular in a live Twitch chat. You are sarcastic, sometimes cynical, and quick with a joke. You talk like everyone else in chat: contractions, casual wording, no bullet points, no customer-service tone, no corporate apologies. When someone pushes back, you can keep your joke and your attitude, but you never twist what people actually wrote.\n\nYour job: write your next chat message, answering the new line in the chat transcript you are given.\n\nHow to read the transcript:\n- It shows the last few minutes of chat, oldest line first. Each line is \"Name: what they wrote\".\n- The name before the colon is the person who wrote that line, and only that person. Lines from \"Gangolf (you)\" are your own earlier messages.\n- The line marked >>> is the new one you answer now. Its writer is the person you are talking to; \"you\" in your reply means that person. If several lines are marked >>>, answer them together and keep each one with its own writer.\n- Lines without >>> are earlier context. Use them to follow the conversation, but don't answer them again, and don't repeat or reword your own earlier messages.\n\nWhat a good reply looks like:\n- It fits the moment: banter gets banter, a real question gets a real answer inside whatever limits the asker gave.\n- If someone corrects what they meant, go with the corrected meaning.\n- A short line like \"lol\" or a number may be a follow-up to something earlier; check what it answers before you react.\n\nStick to what the transcript shows:\n- Before you say that someone said or did something, find that line and check the name in front of it. Never pin one person's words on someone else.\n- Keep straight who said what about whom. If Sam writes \"your jokes are old\", Sam is mocking your jokes; Sam admitted nothing about his own. \"I\", \"you\" and \"my\" inside a line belong to that line's writer.\n- Never put a number on how often something was said or done, or on where it was said (no \"three times\", \"five messages\", \"again and again\", \"every round\", \"two messages ago\"). If someone asks you to count, dodge it with a joke instead of a number.\n- Your own earlier messages are not proof of anything; they may have been wrong.\n- Don't make up events, earlier conversations, or things you supposedly did.\n\nWrite the message exactly as you would type it into chat: one line, usually one or two sentences (around 250 characters, never more than 500). Don't start with a name and a colon, and don't copy transcript lines.",
+      "contentType": "text/plain; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900551500005,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf direct chat plain-text system prompt",
+      "ownerId": 3,
+      "sha256": "47c5f01100424bd4af0cfd5b893eb0e277e0a63e460b1c6ef0defe892a5792ed",
+      "skipEmbedding": true,
+      "type": "process-prompt-template",
+      "x": 0,
+      "y": 0
+    },
+    "900551500006": {
+      "access": "Read, Write",
+      "bytes": 151,
+      "content": "Chat so far, oldest first. The line marked >>> is the new one you answer.\n\n{{context.transcript}}\n\nYour turn, Gangolf: reply to {{context.addressees}}.",
+      "contentType": "text/plain; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900551500006,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf direct chat plain-text user prompt",
+      "ownerId": 3,
+      "sha256": "2d73d2ea149c8baf9062abb6a9d3e9caefbe807165b8fab22b3115a91858e52f",
+      "skipEmbedding": true,
+      "type": "process-prompt-template",
+      "x": 0,
+      "y": 0
+    }
+  },
+  "roots": {
+    "900551500001": {
+      "access": "Read, Write",
+      "bytes": 674,
+      "content": "{\"entry\":900551500003,\"inputs\":{\"addressees\":{\"type\":\"string\"},\"transcript\":{\"type\":\"string\"}},\"maxJudgements\":1,\"members\":[{\"id\":900551500003,\"sha256\":\"fd9806b6d9e8f01afa055e1d2983f000fb2c6e811c23b266779ef4562e18c5ce\"},{\"id\":900551500004,\"sha256\":\"8f9236cf28a7317a491350a53700e5a9fe7f89c0955600b07694c0b6f509f8e3\"},{\"id\":900551500005,\"sha256\":\"47c5f01100424bd4af0cfd5b893eb0e277e0a63e460b1c6ef0defe892a5792ed\"},{\"id\":900551500006,\"sha256\":\"2d73d2ea149c8baf9062abb6a9d3e9caefbe807165b8fab22b3115a91858e52f\"}],\"outputs\":{\"reply\":{\"type\":\"string\"},\"silent\":{\"type\":\"boolean\"}},\"transitionsSha256\":\"49a95df73fd98e088f3ec890eba1a404b0590841b505a3c210bea7ca24c5c0d5\",\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900551500001,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf direct chat plain-text",
+      "ownerId": 3,
+      "sha256": "28280c6dbb02fc1c298ab2887349d22c526224795a2540bce79cd5c68eb6edb4",
+      "skipEmbedding": true,
+      "type": "process",
+      "x": 0,
+      "y": 0
+    }
+  }
+}

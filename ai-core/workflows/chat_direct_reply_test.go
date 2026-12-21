@@ -3,7 +3,6 @@ package workflows_test
 import (
 	"encoding/json"
 	"reflect"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,24 +53,10 @@ func TestDirectChat_LinearPath_RequiresOnlyOneToolFreeCompletion(t *testing.T) {
 }
 
 func TestDirectChat_OriginalContextAndPins_PreservesAuthorityAndClosedMembership(t *testing.T) {
-	for _, scenario := range []struct {
-		name, message string
-		previous      bool
-	}{{"chat-direct-reply-candidate.json", "string", false}, {"chat-transcript-candidate.json", "array", true}} {
-		t.Run(scenario.name, func(t *testing.T) { assertDirectChatPins(t, scenario.name, scenario.message, scenario.previous) })
-	}
-}
-
-func assertDirectChatPins(t *testing.T, name, messageType string, previous bool) {
-	t.Helper()
-	b := readNativeCandidate(t, name)
+	b := readNativeCandidate(t, "chat-direct-reply-candidate.json")
 	source := readNativeCandidate(t, "chat-direct-reply-source.json")
 	root := nativeBody(t, b.Roots["900551500001"].Content)
 	oldRoot := nativeBody(t, source.Roots["153229"].Content)
-	oldRoot["inputs"].(map[string]any)["message"] = map[string]any{"type": messageType}
-	if previous {
-		oldRoot["inputs"].(map[string]any)["previous_reply"] = map[string]any{"type": "array"}
-	}
 	if !reflect.DeepEqual(root["inputs"], oldRoot["inputs"]) || !reflect.DeepEqual(root["outputs"], oldRoot["outputs"]) {
 		t.Fatal("caller or output contract changed")
 	}
@@ -116,9 +101,6 @@ func assertDirectChatPins(t *testing.T, name, messageType string, previous bool)
 		map[string]any{"key": "message", "required": true, "value": attempt1Binding("message", "argument")},
 		map[string]any{"key": "history", "required": true, "value": attempt1Binding("history", "argument")},
 		map[string]any{"key": "persona", "required": true, "value": attempt1Binding("persona", "transport")},
-	}
-	if previous {
-		want = slices.Insert(want, 2, any(map[string]any{"key": "previous_reply", "required": true, "value": attempt1Binding("previous_reply", "argument")}))
 	}
 	if !reflect.DeepEqual(step["context"], want) {
 		t.Fatal("original attributed context or policy binding changed")

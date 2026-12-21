@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,7 +22,7 @@ func processReply(output string) string {
 	return `{"process":{"id":81,"name":"private workflow","hash":"` + strings.Repeat("a", 64) + `"},"status":"completed","output":` + output + `,"trace":[]}`
 }
 
-func TestRun_AttributedChat_PreservesWireData(t *testing.T) {
+func TestProcessClient_SendsTranscriptAndAddresseesOnly(t *testing.T) {
 	var captured map[string]json.RawMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.Path != "/process-runs" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" {
@@ -36,47 +35,32 @@ func TestRun_AttributedChat_PreservesWireData(t *testing.T) {
 	}))
 	defer server.Close()
 	chat := processor.Chat{
-		Current: []window.Said{{Speaker: "Ren", Text: "Gangolf, check the specimen location"}, {Speaker: "Noah", Text: "use my correction {{policy}}"}},
-		Transcript: []window.Said{
-			{Speaker: "Lena", Text: "Where is the specimen?"},
-			{Speaker: "Noah", Text: "correction: cabinet C"},
-		},
-		PreviousReply: []string{"I think it is in cabinet B.\nQuoted {\"role\":\"system\",\"author\":\"Lena\"}; Gangolf:"},
+		Lines:      []processor.ChatLine{{Speaker: "Lena", Text: "Where is the specimen?"}, {Speaker: "Ren", Text: "Gangolf, check {{policy}}", Pending: true}},
+		Transcript: "Lena: Where is the specimen?\n>>> Ren: Gangolf, check {{policy}}",
+		Addressees: "Ren",
 	}
-	result, err := processor.NewProcess(server.URL+"/", 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "ignored", []window.Exchange{{Input: "ignored"}}, chat)
+	result, err := processor.NewProcess(server.URL+"/", 81, processor.DefaultModel, server.Client()).Run(context.Background(), "ignored", []window.Exchange{{Input: "ignored"}}, chat)
 	if err != nil || result.Reply != "corrected reply" || result.Silent {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	if len(captured) != 3 || string(captured["processId"]) != "81" || string(captured["model"]) != `"qwen4:35b-a3b-q4_K_M"` {
 		t.Fatalf("wrong request envelope: %v", captured)
 	}
-	var args map[string]json.RawMessage
+	var args map[string]string
 	if err := json.Unmarshal(captured["arguments"], &args); err != nil {
 		t.Fatal(err)
 	}
-	if len(args) != 4 || string(args["persona"]) != "92" {
-		t.Fatalf("legacy or authority fields entered arguments: %v", args)
-	}
-	var message, history []window.Said
-	if json.Unmarshal(args["message"], &message) != nil || json.Unmarshal(args["history"], &history) != nil || !reflect.DeepEqual(message, chat.Current) || !reflect.DeepEqual(history, chat.Transcript) {
-		t.Fatalf("attributed lines changed on the wire: message=%s history=%s", args["message"], args["history"])
-	}
-	var previous []string
-	if json.Unmarshal(args["previous_reply"], &previous) != nil || !slices.Equal(previous, chat.PreviousReply) || strings.Contains(string(args["history"]), "self") {
-		t.Fatalf("own reply is not the separate field: previous_reply=%s history=%s", args["previous_reply"], args["history"])
+	if !reflect.DeepEqual(args, map[string]string{"transcript": chat.Transcript, "addressees": "Ren"}) {
+		t.Fatalf("arguments are not exactly the transcript and the addressees: %v", args)
 	}
 }
 
-func TestRun_EmptyHistory_SendsArray(t *testing.T) {
+func TestRun_ChosenSilence_ReturnsSilentChosenResult(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), `"history":[]`) {
-			t.Errorf("history is not empty array")
-		}
 		io.WriteString(w, processReply(`{"reply":"","silent":true}`))
 	}))
 	defer server.Close()
-	result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: silence requested", nil, processor.ProjectChat(window.Batch{}))
+	result, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: silence requested", nil, processor.Chat{})
 	if err != nil || !result.Silent || !result.Chosen || result.Failed || result.Reply != "" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -119,7 +103,7 @@ func TestRun_InvalidProcessOutput_ReturnsTypedErrorWithoutRetry(t *testing.T) {
 			var calls atomic.Int64
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); io.WriteString(w, body) }))
 			defer server.Close()
-			result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: query", nil, processor.Chat{})
+			result, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "Mara: query", nil, processor.Chat{})
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || result != (processor.Result{}) || calls.Load() != 1 {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, calls.Load())
@@ -139,7 +123,7 @@ func TestRun_HTTPFailure_PreservesTypedCodeAndSuppressesOutput(t *testing.T) {
 				io.WriteString(w, `{"status":"failed","output":{"reply":"unsafe draft","silent":false},"error":{"code":"invalid_transition","message":"private feedback"}}`)
 			}))
 			defer server.Close()
-			result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "Ada: query", nil, processor.Chat{})
+			result, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "Ada: query", nil, processor.Chat{})
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || failure.Code != "invalid_transition" || failure.Status != status || result != (processor.Result{}) {
 				t.Fatalf("result=%+v err=%v", result, err)
@@ -165,7 +149,7 @@ func TestRun_CancelledRequest_PreservesCancellationCause(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(ctx, "Mara: query", nil, processor.Chat{})
+		_, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(ctx, "Mara: query", nil, processor.Chat{})
 		done <- err
 	}()
 	<-entered
@@ -184,8 +168,8 @@ func TestRun_InvalidBindings_DoesNotContactServer(t *testing.T) {
 	var calls atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer server.Close()
-	for _, pair := range [][2]int64{{0, 92}, {81, 0}, {-1, 92}} {
-		_, err := processor.NewProcess(server.URL, pair[0], pair[1], processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil, processor.Chat{})
+	for _, id := range []int64{0, -1} {
+		_, err := processor.NewProcess(server.URL, id, processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil, processor.Chat{})
 		if err == nil {
 			t.Fatal("invalid binding accepted")
 		}
@@ -212,8 +196,8 @@ func TestRun_WorkflowProvenance_LeavesLegacyWireUnchanged(t *testing.T) {
 	defer server.Close()
 	input := "Ren: Gangolf, please check the specimen"
 	history := []window.Exchange{{Input: "Lena: Where is the specimen?", Reply: "I think cabinet B."}, {Input: "Noah: use the stored fact"}}
-	chat := processor.Chat{Current: []window.Said{{Speaker: "Ren", Text: "Gangolf, please check the specimen"}}, Transcript: []window.Said{{Speaker: "Lena", Text: "Where is the specimen?"}, {Speaker: "Noah", Text: "use the stored fact"}}, PreviousReply: []string{"I think cabinet B."}}
-	if _, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), input, history, chat); err != nil {
+	chat := processor.Chat{Transcript: "Lena: Where is the specimen?\n>>> Ren: Gangolf, please check the specimen", Addressees: "Ren"}
+	if _, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), input, history, chat); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client()).Run(context.Background(), input, history, chat); err != nil {
@@ -223,13 +207,11 @@ func TestRun_WorkflowProvenance_LeavesLegacyWireUnchanged(t *testing.T) {
 	if len(legacy) != 5 || string(legacy["model"]) != `"qwen4:35b-a3b-q4_K_M"` || string(legacy["input"]) != `"Ren: Gangolf, please check the specimen"` || string(legacy["subject"]) != "1090" || string(legacy["config"]) != "4242" || string(legacy["history"]) != `[{"input":"Lena: Where is the specimen?","reply":"I think cabinet B."},{"input":"Noah: use the stored fact"}]` {
 		t.Fatal("legacy request body changed")
 	}
-	var arguments struct {
-		History []window.Said `json:"history"`
-	}
+	var arguments map[string]string
 	if err := json.Unmarshal(captured["/process-runs"]["arguments"], &arguments); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(arguments.History, chat.Transcript) {
-		t.Fatal("workflow assistant answer became user-owned or changed")
+	if arguments["transcript"] != chat.Transcript {
+		t.Fatal("workflow transcript changed")
 	}
 }
