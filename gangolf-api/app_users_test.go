@@ -125,7 +125,7 @@ func TestAppTokenLifecycleAndScope(t *testing.T) {
 	stored := f.legacy.cfg.APIKeys[keyID]
 	hash := hmac.New(sha256.New, []byte(s.pepper))
 	hash.Write([]byte(token))
-	if !hmac.Equal(hash.Sum(nil), stored.Hash) || stored.ExpiresAt == nil || !stored.ExpiresAt.Equal(s.now().Add(30*24*time.Hour)) {
+	if !hmac.Equal(hash.Sum(nil), stored.Hash) || stored.ExpiresAt != nil {
 		t.Fatal("token hash/expiry mismatch")
 	}
 	row := appRow(t, appRequest(t, s, "GET", "/api/v3/tokens/"+keyID, token, ""), 200)
@@ -133,9 +133,9 @@ func TestAppTokenLifecycleAndScope(t *testing.T) {
 		t.Fatal("token disclosed again")
 	}
 	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"permissions":["admin"]}`), 403)
-	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"2100-01-01T00:00:00Z"}`), 400)
+	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"2100-01-01T00:00:00Z"}`), 201)
 	expiry := s.now().Add(45 * 24 * time.Hour).Format(time.RFC3339Nano)
-	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"`+expiry+`"}`), 400)
+	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"`+expiry+`"}`), 201)
 	status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"2000-01-01T00:00:00Z"}`), 400)
 	channel := createAppTestChannel(t, s, token, "one")
 	read := issueAppTestToken(t, s, id, `{"scope":"channel-read","channelIds":["`+channel+`"]}`)
@@ -217,6 +217,9 @@ func TestAppUserBootstrapAdmin(t *testing.T) {
 					t.Fatalf("bootstrap failed: %v", err)
 				}
 				status(t, appRequest(t, s, "GET", "/api/v3/users/current", token, ""), 200)
+				if f.legacy.cfg.APIKeys[keyID].ExpiresAt != nil {
+					t.Fatal("bootstrap key has an expiry")
+				}
 			}
 			after, _ := json.Marshal(f.legacy.cfg.APIKeys["key"])
 			if string(before) != string(after) || !reflect.DeepEqual(f.legacy.cfg.Users["7"].Permissions, []string{"host"}) {
