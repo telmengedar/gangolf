@@ -149,24 +149,44 @@ func TestWorkflowCheckSequential_InRunLineBecomesContextOnly(t *testing.T) {
 
 func TestWorkflowCheckSequential_RecordsRawAndDelivered(t *testing.T) {
 	t.Parallel()
-	replies := []string{"Plain answer.", "Six messages of this. Keep going.", "Six messages in a row."}
+	replies := []string{"Plain answer.", "Six messages of this. Keep going.", "Six messages in a row.", "Seven messages in a row."}
 	fake := newFakeProcessorReplying(t, nil, func(answer int) string { return replies[answer-1] })
 	result := replayScript(t, fake, nil, [][]line{{{Speaker: "Ada", Text: "one"}}, {{Speaker: "Ada", Text: "two"}}, {{Speaker: "Ada", Text: "three"}}})
-	if !result.Completed || len(result.Calls) != 3 || len(result.Posts) != 2 {
-		t.Fatalf("scenario did not run three calls and deliver two: completed=%v calls=%d posts=%d", result.Completed, len(result.Calls), len(result.Posts))
+	if !result.Completed || len(result.Calls) != 4 || len(result.Posts) != 2 {
+		t.Fatalf("scenario did not run four calls and deliver two: completed=%v calls=%d posts=%d", result.Completed, len(result.Calls), len(result.Posts))
 	}
-	for i, want := range []struct{ raw, delivered, outcome string }{
-		{"Plain answer.", "Plain answer.", "delivered"},
-		{"Six messages of this. Keep going.", "Keep going.", "trimmed"},
-		{"Six messages in a row.", "", "withheld"},
+	for i, want := range []struct{ raw, delivered, gate, reason, outcome string }{
+		{"Plain answer.", "Plain answer.", "pass", "", "delivered"},
+		{"Six messages of this. Keep going.", "Keep going.", "trimmed", "", "trimmed"},
+		{"Six messages in a row.", "", "withheld", "", ""},
+		{"Seven messages in a row.", "", "withheld", "chat-fact", "withheld"},
 	} {
 		got := result.Calls[i]
-		if got.Result["reply"] != want.raw || got.Delivered != want.delivered || got.Outcome != want.outcome {
-			t.Fatalf("call %d recorded raw=%v delivered=%q outcome=%q, want %+v", i, got.Result["reply"], got.Delivered, got.Outcome, want)
+		if got.Result["reply"] != want.raw || got.Delivered != want.delivered || got.Gate != want.gate || got.Reason != want.reason || got.Outcome != want.outcome {
+			t.Fatalf("call %d recorded raw=%v delivered=%q gate=%q reason=%q outcome=%q, want %+v", i, got.Result["reply"], got.Delivered, got.Gate, got.Reason, got.Outcome, want)
 		}
 	}
 	if len(result.Calls[1].Chat.Current) != 1 || result.Calls[1].Chat.Current[0].Text != "two" || render(result.Calls[1].Chat.Transcript) != "Ada: one\nGangolf: Plain answer. (self)" {
 		t.Fatalf("call did not record the projected input: %+v", result.Calls[1].Chat)
+	}
+}
+
+func TestWorkflowCheckSequential_RecordsBothCallsOfARepeatReask(t *testing.T) {
+	t.Parallel()
+	replies := []string{"Same answer.", "Same answer.", "Different answer."}
+	fake := newFakeProcessorReplying(t, nil, func(answer int) string { return replies[answer-1] })
+	result := replayScript(t, fake, nil, [][]line{{{Speaker: "Ada", Text: "one"}}, {{Speaker: "Ada", Text: "two"}}})
+	if !result.Completed || len(result.Calls) != 3 || len(result.Posts) != 2 {
+		t.Fatalf("scenario did not re-ask the repeat: completed=%v calls=%d posts=%d", result.Completed, len(result.Calls), len(result.Posts))
+	}
+	for i, want := range []struct {
+		repeat          bool
+		reason, outcome string
+	}{{false, "", "delivered"}, {true, "", ""}, {false, "repeat", "delivered"}} {
+		got := result.Calls[i]
+		if got.Gate != "pass" || got.Repeat != want.repeat || got.Reason != want.reason || got.Outcome != want.outcome {
+			t.Fatalf("call %d recorded gate=%q repeat=%v reason=%q outcome=%q, want %+v", i, got.Gate, got.Repeat, got.Reason, got.Outcome, want)
+		}
 	}
 }
 

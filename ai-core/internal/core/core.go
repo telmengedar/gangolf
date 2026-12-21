@@ -27,10 +27,16 @@ const (
 	outcomeTooShort           = "too-short"
 	outcomeChatFactWithheld   = "chat-fact-withheld"
 	repeatViolationWindow     = time.Hour
+
+	reasonChatFact = "chat-fact"
+	reasonRepeat   = "repeat"
 )
 
-// ChatFactLog is the message of the turn log line that reports a trimmed or withheld draft.
+// ChatFactLog is the message of the turn log line that reports the gate outcome and repeat verdict of one compose call.
 const ChatFactLog = "chat-fact gate"
+
+// ReaskLog is the message of the turn log line that reports why a draft was unusable and a fresh answer was requested.
+const ReaskLog = "unusable draft; requesting a fresh answer"
 
 // Messages is the online message API as the core uses it.
 type Messages interface {
@@ -134,9 +140,10 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		return true
 	}
 	text, silent, fallback := c.prepareReply(key, result, err, "run failed")
-	if fallback || (!silent && repeated(text, batch.History)) {
+	text, reason, trimmed := c.gated(key, 1, text, silent || fallback, chat, batch.History)
+	if fallback || reason != "" {
 		if !fallback {
-			c.log.Info("repeat detected; requesting a fresh answer", "service", key.Service, "channel", key.Channel, "outcome", "repeat-reask", "violations", len(c.violations[key]))
+			c.log.Info(ReaskLog, "service", key.Service, "channel", key.Channel, "outcome", reason+"-reask", "reason", reason, "violations", len(c.violations[key]))
 		}
 		retryStarted := c.now()
 		if ctx.Err() != nil {
@@ -149,22 +156,16 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		}
 		text, silent, fallback = c.prepareReply(key, retry, retryErr, "direct recovery failed")
 		result = retry
-		if !silent && !fallback && repeated(text, batch.History) {
-			c.violations[key] = append(c.violations[key], c.now())
-			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", len(c.violations[key]), "window", repeatViolationWindow)
-			text, fallback = SafeFallback, true
-		}
-	}
-	if !silent && !fallback {
-		verdict := chatfact.Check(text, chat)
-		if len(verdict.Classes) > 0 {
-			c.log.Info(ChatFactLog, "service", key.Service, "channel", key.Channel, "outcome", gateOutcome(verdict), "classes", verdict.Classes)
-		}
-		if verdict.Withheld {
+		text, reason, trimmed = c.gated(key, 2, text, silent || fallback, chat, batch.History)
+		switch reason {
+		case reasonChatFact:
 			c.logTurn(key, batch, took, 0, true, outcomeChatFactWithheld)
 			return true
+		case reasonRepeat:
+			c.violations[key] = append(c.violations[key], c.now())
+			c.log.Info("repeated retry withheld", "service", key.Service, "channel", key.Channel, "outcome", "repeat-withheld", "violations", len(c.violations[key]), "window", repeatViolationWindow)
+			text, fallback, trimmed = SafeFallback, true, false
 		}
-		text = verdict.Text
 	}
 	if silent {
 		c.logTurn(key, batch, took, 0, true, outcome(result, true))
@@ -190,6 +191,8 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		kind := outcome(result, false)
 		if fallback {
 			kind = "neutral-degraded"
+		} else if trimmed {
+			kind = "trimmed"
 		}
 		c.logTurn(key, batch, took, len(text), false, kind)
 	}
@@ -224,11 +227,30 @@ func (c *Core) withMuteNotice(key window.Key, input string, chat processor.Chat)
 	return appendNotice(input, notice), chat
 }
 
-func gateOutcome(verdict chatfact.Verdict) string {
-	if verdict.Withheld {
-		return "withheld"
+func (c *Core) gated(key window.Key, call int, text string, skip bool, chat processor.Chat, history []window.Exchange) (string, string, bool) {
+	if skip {
+		return text, "", false
 	}
-	return "trimmed"
+	verdict := chatfact.Check(text, chat)
+	reason := ""
+	switch {
+	case verdict.Withheld:
+		reason = reasonChatFact
+	case repeated(verdict.Text, history):
+		reason = reasonRepeat
+	}
+	c.log.Info(ChatFactLog, "service", key.Service, "channel", key.Channel, "call", call, "outcome", gateOutcome(verdict), "classes", verdict.Classes, "repeat", reason == reasonRepeat)
+	return verdict.Text, reason, len(verdict.Classes) > 0 && !verdict.Withheld
+}
+
+func gateOutcome(verdict chatfact.Verdict) string {
+	switch {
+	case verdict.Withheld:
+		return "withheld"
+	case len(verdict.Classes) > 0:
+		return "trimmed"
+	}
+	return "pass"
 }
 
 func appendNotice(input, notice string) string {

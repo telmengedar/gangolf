@@ -30,6 +30,13 @@ func TestChatFactGate_TrimsFrequencyClaim(t *testing.T) {
 		"count with in a row":                "Three in a row, really. Try a better joke.",
 		"claim after a label and whitespace": "Gangolf: Noel wrote eight lines.   Try a better joke.",
 		"claim in the closing sentence":      "Try a better joke. You posted nine messages.",
+		"smallest word count":                "Two messages of this. Try a better joke.",
+		"smallest digit count":               "That is 2 messages already. Try a better joke.",
+		"times with a verb on no list":       "Noel keeps pointing out six times first. Try a better joke.",
+		"times at the end of the sentence":   "That is three times now. Try a better joke.",
+		"digit times":                        "That is 4 times today. Try a better joke.",
+		"ordinal time":                       "You said that for the fifth time. Try a better joke.",
+		"digit ordinal time":                 "That is the 3rd time today. Try a better joke.",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -40,7 +47,7 @@ func TestChatFactGate_TrimsFrequencyClaim(t *testing.T) {
 			if verdict.Text == draft || verdict.Text == "" {
 				t.Fatalf("claim sentence was not removed: %q", verdict.Text)
 			}
-			for _, claim := range []string{"messages", "rounds", "copies", "accusations", "twice", "times", "row", "lines"} {
+			for _, claim := range []string{"messages", "rounds", "copies", "accusations", "twice", "times", "time", "row", "lines"} {
 				if containsWord(verdict.Text, claim) {
 					t.Fatalf("remainder still carries the claim %q: %q", claim, verdict.Text)
 				}
@@ -70,6 +77,8 @@ func TestChatFactGate_TrimsPositionClaim(t *testing.T) {
 		"noun followed by a number word": "You forgot a bracket in message four. Try again.",
 		"noun followed by a digit":       "Look at message 3 again. Try again.",
 		"noun number digit":              "Look at line number 2 again. Try again.",
+		"noun followed by one":           "Look at message one again. Try again.",
+		"noun followed by a digit one":   "Look at message 1 again. Try again.",
 		"ordinal before the noun":        "The fourth message was the worst. Try again.",
 		"digit ordinal":                  "Your 2nd message was fine. Try again.",
 		"relative position":              "You said it six messages ago. Try again.",
@@ -81,6 +90,35 @@ func TestChatFactGate_TrimsPositionClaim(t *testing.T) {
 				t.Fatalf("position claim not removed: %+v", verdict)
 			}
 		})
+	}
+}
+
+func TestChatFactGate_OrdinalsFromSecondUp(t *testing.T) {
+	t.Parallel()
+	chat := chatOf([]window.Said{said("Noel", "no")})
+	for draft, class := range map[string]string{
+		"Noel keeps pointing out six times first. Fine.": chatfact.Frequency,
+		"You said that for the fifth time. Fine.":        chatfact.Frequency,
+		"That was your fourth message. Fine.":            chatfact.Position,
+		"See message no. 4 for that. Fine.":              chatfact.Position,
+		"Look at the second post. Fine.":                 chatfact.Position,
+	} {
+		if verdict := chatfact.Check(draft, chat); !slices.Equal(verdict.Classes, []string{class}) || verdict.Text != "Fine." {
+			t.Fatalf("%q = %+v, want %s removed", draft, verdict, class)
+		}
+	}
+	for _, draft := range []string{
+		"It is three times faster. Fine.",
+		"It was twice as loud. Fine.",
+		"That was a good first post. Fine.",
+		"For the first time you made sense. Fine.",
+		"Your 1st message was fine. Fine.",
+		"Messages no one reads are still messages. Fine.",
+		"The second line of defence holds. Fine.",
+	} {
+		if verdict := chatfact.Check(draft, chat); verdict.Text != draft || len(verdict.Classes) != 0 {
+			t.Fatalf("%q was changed: %+v", draft, verdict)
+		}
 	}
 }
 
@@ -154,6 +192,26 @@ func TestChatFactGate_QuoteOverMultiSpeakerMessage(t *testing.T) {
 	}
 }
 
+func TestChatFactGate_QuoteMatching(t *testing.T) {
+	t.Parallel()
+	chat := chatOf([]window.Said{said("Dana", "whatever"), said("Noel", "noel was here today")},
+		said("Mara", "yes"), said("Mara", "no"), said("Mara", "Maybe  TEN is my guess"), own("it was often wrong"), said("Mara", "give ten"))
+	for name, scenario := range map[string]struct{ draft, want string }{
+		"a quote of the minimum length is checked":           {`You said "yes" earlier. Bold.`, "Bold."},
+		"a quote below the minimum length is not checked":    {`You said "no" earlier. Bold.`, `You said "no" earlier. Bold.`},
+		"a fragment inside a longer line is matched":         {`You said "maybe ten" earlier. Bold.`, "Bold."},
+		"an owner named inside the quote is not named":       {`You said "noel was here today" earlier. Bold.`, "Bold."},
+		"his own line containing the fragment inside a word": {`You said "ten" earlier. Bold.`, "Bold."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if verdict := chatfact.Check(scenario.draft, chat); verdict.Text != scenario.want {
+				t.Fatalf("got %q, want %q", verdict.Text, scenario.want)
+			}
+		})
+	}
+}
+
 func TestChatFactGate_QuotedCountIsNotAClaim(t *testing.T) {
 	t.Parallel()
 	chat := chatOf([]window.Said{said("Noel", `he wrote "two messages" and "twice"`)})
@@ -166,7 +224,7 @@ func TestChatFactGate_QuotedCountIsNotAClaim(t *testing.T) {
 func TestChatFactGate_WithholdsWhenNothingUsableRemains(t *testing.T) {
 	t.Parallel()
 	chat := chatOf([]window.Said{said("Noel", "no")})
-	for _, draft := range []string{"Six messages in a row.", "Six messages? Message four!", "You typed it twice."} {
+	for _, draft := range []string{"Six messages in a row.", "Six messages? Message four!", "You typed it twice.", "Six messages in a row. ...", "Six messages in a row. ?!"} {
 		verdict := chatfact.Check(draft, chat)
 		if !verdict.Withheld || verdict.Text != "" || len(verdict.Classes) == 0 {
 			t.Fatalf("%q was not withheld: %+v", draft, verdict)
@@ -183,6 +241,10 @@ func TestChatFactGate_CleanDraftUntouched(t *testing.T) {
 		"One message was plenty; you made your point once.",
 		"The first thing you learn is to listen... then speak?",
 		"Your last message was the best one.",
+		"That is three times a day, which is plenty.",
+		"Five times four is twenty.",
+		"It runs twice as fast and three times the size.",
+		"It was my first time here.",
 		"  odd   spacing, no claims here ",
 		"",
 	} {

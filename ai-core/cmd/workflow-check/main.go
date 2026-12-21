@@ -56,6 +56,9 @@ type call struct {
 	ErrorStatus int               `json:"errorStatus,omitempty"`
 	Delivered   string            `json:"delivered"`
 	Outcome     string            `json:"outcome"`
+	Gate        string            `json:"gate,omitempty"`
+	Repeat      bool              `json:"repeat,omitempty"`
+	Reason      string            `json:"reason,omitempty"`
 }
 type post struct {
 	Turn    int    `json:"turn"`
@@ -88,26 +91,48 @@ type scriptedTurn struct {
 	last   time.Time
 }
 
-func (r *recordingRunner) settle(posts []post, gated map[int]string) {
+func (r *recordingRunner) settle(posts []post, gates *gateRecorder) {
 	delivered := map[int]string{}
 	for _, p := range posts {
 		delivered[p.Turn] = p.Text
 	}
-	last := map[int]int{}
+	first, last := map[int]int{}, map[int]int{}
 	for i, record := range r.calls {
+		if _, seen := first[record.Turn]; !seen {
+			first[record.Turn] = i
+		}
 		last[record.Turn] = i
 	}
 	for turn, i := range last {
-		text, posted := delivered[turn]
-		outcome := gated[turn]
-		switch {
-		case posted && outcome == "":
-			outcome = "delivered"
-		case !posted && outcome == "":
-			outcome = "silent"
+		var final *gateEntry
+		for _, entry := range gates.gates[turn] {
+			if index := first[turn] + entry.call - 1; index >= first[turn] && index <= i {
+				r.calls[index].Gate, r.calls[index].Repeat = entry.outcome, entry.repeat
+			}
+			if entry.call == i-first[turn]+1 {
+				final = &entry
+			}
 		}
-		r.calls[i].Delivered, r.calls[i].Outcome = text, outcome
+		if i > first[turn] {
+			r.calls[i].Reason = gates.reasons[turn]
+		}
+		text, posted := delivered[turn]
+		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, final)
 	}
+}
+
+func finalOutcome(posted bool, final *gateEntry) string {
+	switch {
+	case posted && final != nil && final.repeat:
+		return "fallback"
+	case posted && final != nil && final.outcome == "trimmed":
+		return "trimmed"
+	case posted:
+		return "delivered"
+	case final != nil && final.outcome == "withheld":
+		return "withheld"
+	}
+	return "silent"
 }
 
 type sink struct {
@@ -290,9 +315,9 @@ func execute(input io.Reader, output io.Writer) error {
 	capture := &captureTransport{base: http.DefaultTransport, exchanges: []processExchange{}}
 	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, req.PersonaID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), sink: s, calls: []call{}}
 	var logs strings.Builder
-	gates := &gateRecorder{Handler: slog.NewTextHandler(&logs, nil), turn: &s.delivered, outcomes: map[int]string{}}
+	gates := &gateRecorder{Handler: slog.NewTextHandler(&logs, nil), turn: &s.delivered, gates: map[int][]gateEntry{}, reasons: map[int]string{}}
 	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(gates), clock.Now).Run(ctx)
-	runner.settle(s.posts, gates.outcomes)
+	runner.settle(s.posts, gates)
 	return json.NewEncoder(output).Encode(struct {
 		Completed        bool              `json:"completed"`
 		LiveProcessIDs   []int64           `json:"liveProcessIds"`

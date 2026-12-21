@@ -18,7 +18,7 @@ func sentences(text string) []string {
 	var parts []string
 	start := 0
 	for i := 0; i < len(runes); i++ {
-		if inside[i] || !isTerminator(runes[i]) {
+		if inside[i] || !isTerminator(runes[i]) || numberSign(runes, i) {
 			continue
 		}
 		end := i + 1
@@ -39,6 +39,17 @@ func sentences(text string) []string {
 		parts = append(parts, string(runes[start:]))
 	}
 	return parts
+}
+
+func numberSign(runes []rune, dot int) bool {
+	if runes[dot] != '.' || dot < 2 || unicode.ToLower(runes[dot-1]) != 'o' || unicode.ToLower(runes[dot-2]) != 'n' || dot > 2 && isWordRune(runes[dot-3]) {
+		return false
+	}
+	next := dot + 1
+	for next < len(runes) && unicode.IsSpace(runes[next]) {
+		next++
+	}
+	return next > dot+1 && next < len(runes) && unicode.IsDigit(runes[next])
 }
 
 func isTerminator(r rune) bool {

@@ -126,6 +126,35 @@ func TestChatProjection_OnlyLatestOwnReply(t *testing.T) {
 	}
 }
 
+func TestChatProjection_NearFallbackOwnReplyStays(t *testing.T) {
+	t.Parallel()
+	r := newProjectionRig(t)
+	r.answer("Ada", "q1", strings.ToUpper(processor.SafeFallback))
+	r.say("Ada", "q2")
+	chat := processor.ProjectChat(r.take())
+	var own []window.Said
+	for _, entry := range chat.Transcript {
+		if entry.Own {
+			own = append(own, entry)
+		}
+	}
+	if len(own) != 1 || own[0].Text != strings.ToUpper(processor.SafeFallback) {
+		t.Fatalf("own entries = %+v, want the near-fallback reply kept as the own line", own)
+	}
+}
+
+func TestChatProjection_UserQuotingAFallbackStaysInTheMessage(t *testing.T) {
+	t.Parallel()
+	r := newProjectionRig(t)
+	r.answer("Ada", "q1", "a reply")
+	quote := "you said: " + processor.SafeFallback
+	r.say("Ada", quote)
+	chat := processor.ProjectChat(r.take())
+	if len(chat.Current) != 1 || chat.Current[0].Text != quote || chat.Current[0].Own {
+		t.Fatalf("current = %+v, want the user's line kept verbatim", chat.Current)
+	}
+}
+
 func TestChatProjection_SameLineSpanAsExchanges(t *testing.T) {
 	t.Parallel()
 	r := newProjectionRig(t)

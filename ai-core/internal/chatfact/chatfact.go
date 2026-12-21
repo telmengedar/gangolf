@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/address"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
@@ -74,13 +75,33 @@ func misattributed(sentence, draft string, chat processor.Chat) bool {
 		}
 		var owners []window.Said
 		for _, line := range lines {
-			if strings.Contains(normalize(line.Text), fragment) {
+			if mentions(line.Text, fragment) {
 				owners = append(owners, line)
 			}
 		}
 		if len(owners) > 0 && !supported(owners, draft, chat.Current) {
 			return true
 		}
+	}
+	return false
+}
+
+func mentions(line, fragment string) bool {
+	text := normalize(line)
+	for from := 0; from < len(text); {
+		at := strings.Index(text[from:], fragment)
+		if at < 0 {
+			return false
+		}
+		start := from + at
+		end := start + len(fragment)
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if !isWordRune(before) && !isWordRune(after) {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(text[start:])
+		from = start + size
 	}
 	return false
 }

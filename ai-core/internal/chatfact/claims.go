@@ -8,13 +8,15 @@ import (
 
 var cardinals = wordSet("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "dozen")
 
-var ordinals = wordSet("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth")
+var ordinals = wordSet("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth")
 
 var positionNouns = wordSet("message", "messages", "msg", "msgs", "line", "lines", "post", "posts", "comment", "comments")
 
 var chatNouns = wordSet("round", "rounds", "copy", "copies", "repeat", "repeats", "complaint", "complaints", "accusation", "accusations", "insult", "insults", "claim", "claims", "rant", "rants", "spam", "message", "messages", "msg", "msgs", "line", "lines", "post", "posts", "comment", "comments", "reply", "replies")
 
 var chatVerbs = wordSet("said", "say", "says", "saying", "typed", "type", "types", "wrote", "write", "writes", "written", "posted", "asked", "ask", "asks", "sent", "send", "repeated", "spammed", "complained", "mentioned", "claimed", "told", "called", "spelled", "spell", "misspelled", "misspell", "whined", "begged", "insisted", "accused", "raised", "pasted")
+
+var multiplierFollowers = wordSet("as", "the", "a", "an", "per", "more", "less", "than", "faster", "slower", "bigger", "larger", "smaller", "better", "worse", "higher", "lower", "longer", "shorter", "stronger", "harder", "easier", "louder", "cheaper", "heavier", "older", "younger")
 
 func wordSet(words ...string) map[string]bool {
 	set := make(map[string]bool, len(words))
@@ -41,6 +43,9 @@ func allDigits(token string) bool {
 }
 
 func isOrdinal(token string) bool {
+	if token == "1st" {
+		return false
+	}
 	if ordinals[token] {
 		return true
 	}
@@ -61,11 +66,20 @@ func near(words []string, from, span int, in map[string]bool) bool {
 	return false
 }
 
+func lineOfDefence(words []string, from int) bool {
+	for j := from; j+2 < len(words) && j < from+2; j++ {
+		if words[j] == "line" {
+			return words[j+1] == "of" && (words[j+2] == "defense" || words[j+2] == "defence")
+		}
+	}
+	return false
+}
+
 func positional(words []string) bool {
 	for i, word := range words {
 		if positionNouns[word] {
 			next := i + 1
-			if next < len(words) && (words[next] == "number" || words[next] == "no") {
+			if next < len(words) && (words[next] == "number" || words[next] == "no" && next+1 < len(words) && allDigits(words[next+1])) {
 				next++
 			}
 			if next < len(words) && (isNumber(words[next], 1) || isOrdinal(words[next])) {
@@ -75,7 +89,7 @@ func positional(words []string) bool {
 				return true
 			}
 		}
-		if isOrdinal(word) && near(words, i+1, 2, positionNouns) {
+		if isOrdinal(word) && near(words, i+1, 2, positionNouns) && !lineOfDefence(words, i+1) {
 			return true
 		}
 	}
@@ -91,8 +105,25 @@ func frequent(words []string) bool {
 				return true
 			}
 		}
+		if timesRepeated(words, i) {
+			return true
+		}
 		active = active || chatNouns[word] || chatVerbs[word]
-		repeated = repeated || word == "twice" || word == "thrice" || (word == "times" || word == "time") && i > 0 && isNumber(words[i-1], 2)
+		repeated = repeated || word == "twice" || word == "thrice"
 	}
 	return repeated && active || counted && strings.Contains(" "+strings.Join(words, " ")+" ", " in a row ")
+}
+
+func timesRepeated(words []string, i int) bool {
+	if i == 0 || words[i] != "time" && words[i] != "times" {
+		return false
+	}
+	if isNumber(words[i-1], 2) {
+		return i+1 == len(words) || !multiplies(words[i+1])
+	}
+	return words[i] == "time" && isOrdinal(words[i-1])
+}
+
+func multiplies(next string) bool {
+	return multiplierFollowers[next] || isNumber(next, 1)
 }
