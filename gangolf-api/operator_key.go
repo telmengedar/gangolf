@@ -13,10 +13,10 @@ import (
 )
 
 type operatorKey struct {
-	UserID    string    `json:"userId"`
-	KeyID     string    `json:"keyId"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	File      string    `json:"file"`
+	UserID    string     `json:"userId"`
+	KeyID     string     `json:"keyId"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+	File      string     `json:"file"`
 }
 
 func (s *server) operatorAdminKey(ctx context.Context, userID, name, path string, requestedExpiry *time.Time) (operatorKey, error) {
@@ -24,12 +24,13 @@ func (s *server) operatorAdminKey(ctx context.Context, userID, name, path string
 		return operatorKey{}, errUnavailable
 	}
 	now := s.now().UTC()
-	expiry := now.Add(30 * 24 * time.Hour)
+	var expiry *time.Time
 	if requestedExpiry != nil {
-		expiry = requestedExpiry.UTC()
-	}
-	if !expiry.After(now) || expiry.After(now.Add(365*24*time.Hour)) {
-		return operatorKey{}, errUnavailable
+		utc := requestedExpiry.UTC()
+		if !utc.After(now) {
+			return operatorKey{}, errUnavailable
+		}
+		expiry = &utc
 	}
 	if userID != "" {
 		if _, ok := resourceID(userID); !ok {
@@ -109,7 +110,7 @@ func (s *server) operatorAdminKey(ctx context.Context, userID, name, path string
 	if newUser {
 		cfg.Users[userID] = grant{Enabled: true, Permissions: []string{"admin", "host"}, ProfileNodeID: userID, ManagedOnly: true}
 	}
-	cfg.APIKeys[keyID] = keyGrant{UserID: userID, Hash: hash.Sum(nil), Enabled: true, Permissions: []string{"admin", "host"}, Scope: "api", ExpiresAt: &expiry}
+	cfg.APIKeys[keyID] = keyGrant{UserID: userID, Hash: hash.Sum(nil), Enabled: true, Permissions: []string{"admin", "host"}, Scope: "api", ExpiresAt: expiry}
 	if err = s.graph.saveAuth(ctx, cfg); err != nil {
 		return operatorKey{}, err
 	}
