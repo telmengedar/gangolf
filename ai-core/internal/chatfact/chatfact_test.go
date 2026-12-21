@@ -40,6 +40,8 @@ func TestChatFactGate_TrimsFrequencyClaim(t *testing.T) {
 		"times then as beside a chat verb":   "Noel wrote that five times as if it helps. Try a better joke.",
 		"times then a beside a chat verb":    "You've posted it four times a minute. Try a better joke.",
 		"times then the beside a verb":       "You repeated it three times the whole stream. Try a better joke.",
+		"times then the beside a noun only":  "That is four times the same complaint. Try a better joke.",
+		"chat verb after the count":          "Three times the same thing, you said. Try a better joke.",
 		"ordinal time":                       "You said that for the fifth time. Try a better joke.",
 		"digit ordinal time":                 "That is the 3rd time today. Try a better joke.",
 	} {
