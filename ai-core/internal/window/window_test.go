@@ -346,27 +346,28 @@ func TestPendingInputCarriesTheSpeakerOfEachLine(t *testing.T) {
 	}
 }
 
-func TestMarkAnsweredClearsOnlyThatChannelsPendingLines(t *testing.T) {
+func TestMarkLineAnsweredChangesOnlyThatLine(t *testing.T) {
 	w := window.New("GangolfBot")
+	withID := func(line window.Line, id string) window.Line { line.ID = id; return line }
 	w.Ingest([]window.Line{
-		say(channel, "vesper", "one", base),
-		say(channel, "dapper", "two", base.Add(time.Second)),
-		say(other, "vesper", "elsewhere", base),
+		withID(say(channel, "vesper", "one", base), "1"),
+		withID(say(channel, "dapper", "two", base.Add(time.Second)), "2"),
+		withID(say(other, "vesper", "elsewhere", base), "3"),
 	}, base)
 
-	cleared := w.MarkAnswered(channel)
-
-	if cleared != 2 {
-		t.Fatalf("cleared = %d, want the two pending lines of the channel", cleared)
+	if !w.MarkLineAnswered(channel, "1") {
+		t.Fatal("marking a pending line reported no change")
 	}
-	key, ok := w.Next(base.Add(time.Minute), 0)
-	if !ok || key != other {
-		t.Fatalf("next = %+v, %v, want the untouched channel", key, ok)
+	if got := w.Take(channel); got.Input != "dapper: two" {
+		t.Fatalf("channel input = %q, want only the line that was not marked", got.Input)
 	}
-	if again := w.MarkAnswered(channel); again != 0 {
-		t.Fatalf("second clear = %d, want none left", again)
+	if got := w.Take(other); got.Input != "vesper: elsewhere" {
+		t.Fatalf("other input = %q, want the other channel untouched", got.Input)
 	}
-	if unknown := w.MarkAnswered(window.Key{Service: "x", Channel: "y"}); unknown != 0 {
-		t.Fatalf("unknown channel cleared %d, want none", unknown)
+	if w.MarkLineAnswered(channel, "1") {
+		t.Fatal("marking an answered line reported a change")
+	}
+	if w.MarkLineAnswered(channel, "9") || w.MarkLineAnswered(window.Key{Service: "x", Channel: "y"}, "1") {
+		t.Fatal("an unknown id or channel reported a change")
 	}
 }

@@ -146,16 +146,15 @@ func (w *Windows) MarkAllAnswered() {
 	}
 }
 
-// MarkAnswered clears the pending lines of one channel and returns how many it cleared.
-func (w *Windows) MarkAnswered(key Key) int {
-	cleared := 0
+// MarkLineAnswered clears the pending line with the given id on one channel and reports whether it changed.
+func (w *Windows) MarkLineAnswered(key Key, id string) bool {
 	for _, e := range w.lines[key] {
-		if e.pending {
+		if e.pending && e.ID == id {
 			e.pending = false
-			cleared++
+			return true
 		}
 	}
-	return cleared
+	return false
 }
 
 // Forget drops dedupe memory of lines stamped before the given time.

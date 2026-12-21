@@ -111,9 +111,15 @@ func (c *Core) poll(ctx context.Context) error {
 	if added > 0 {
 		c.log.Info("ingested", "lines", added)
 	}
+	kept := make(map[window.Key]int)
+	for _, line := range routed {
+		if c.closing[line.Key] && c.windows.MarkLineAnswered(line.Key, line.ID) {
+			kept[line.Key]++
+		}
+	}
 	for key := range c.closing {
-		if kept := c.windows.MarkAnswered(key); kept > 0 {
-			c.log.Info("kept lines written during the run as context", "service", key.Service, "channel", key.Channel, "lines", kept)
+		if kept[key] > 0 {
+			c.log.Info("kept lines written during the run as context", "service", key.Service, "channel", key.Channel, "lines", kept[key])
 		}
 		delete(c.closing, key)
 	}
