@@ -87,6 +87,29 @@ func TestCore_TrimmedRepeatRetryCountsViolation(t *testing.T) {
 	}
 }
 
+func TestChatFactGate_TrimmedTurnIsLoggedAsTrimmed(t *testing.T) {
+	r, line := turnLogFor(t, processor.Result{Reply: "Six messages of this. Keep going."})
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "Keep going." || !strings.Contains(line, "outcome=trimmed") || !strings.Contains(line, "silent=false") {
+		t.Fatalf("posts = %+v, turn line = %s, want the trimmed kind on the turn", r.messages.posts, line)
+	}
+}
+
+func TestCore_DeliveryGateOrder(t *testing.T) {
+	r := newRig(t)
+	r.messages.add(channel, "vesper", "old question", r.clock.Add(-time.Minute))
+	r.messages.add(channel, "GangolfBot", "We have this already!", r.clock.Add(-time.Minute+time.Second))
+	r.bootstrap(t)
+	r.runner.results = []processor.Result{{Reply: "Six messages of this. We have this already!"}, {Reply: "A fresh answer."}}
+	answerTurn(r, "new question")
+	if len(r.runner.calls) != 2 || len(r.messages.posts) != 1 || r.messages.posts[0].text != "A fresh answer." {
+		t.Fatalf("calls = %d, posts = %+v, want the trimmed repeat re-asked and the retry posted", len(r.runner.calls), r.messages.posts)
+	}
+	logs := r.logs.String()
+	if !strings.Contains(logs, "outcome=repeat-reask") || !strings.Contains(logs, "reason=repeat") || strings.Contains(logs, "repeat-withheld") || strings.Contains(logs, "violations=1") {
+		t.Fatalf("logs = %s, want a re-ask for the repeat without a violation", logs)
+	}
+}
+
 func TestChatFactGate_FallbackIsNotGated(t *testing.T) {
 	r := newRig(t)
 	r.bootstrap(t)

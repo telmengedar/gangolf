@@ -1,6 +1,7 @@
 package chatfact
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -79,7 +80,7 @@ func positional(words []string) bool {
 	for i, word := range words {
 		if positionNouns[word] {
 			next := i + 1
-			if next < len(words) && (words[next] == "number" || words[next] == "no" && next+1 < len(words) && allDigits(words[next+1])) {
+			if next < len(words) && (words[next] == "number" || words[next] == "no" && next+1 < len(words) && (allDigits(words[next+1]) || cardinals[words[next+1]])) {
 				next++
 			}
 			if next < len(words) && (isNumber(words[next], 1) || isOrdinal(words[next])) {
@@ -97,7 +98,8 @@ func positional(words []string) bool {
 }
 
 func frequent(words []string) bool {
-	counted, active, repeated := false, false, false
+	active := slices.ContainsFunc(words, func(word string) bool { return chatNouns[word] || chatVerbs[word] })
+	counted, repeated := false, false
 	for i, word := range words {
 		if isNumber(word, 2) {
 			counted = true
@@ -105,21 +107,20 @@ func frequent(words []string) bool {
 				return true
 			}
 		}
-		if timesRepeated(words, i) {
+		if timesRepeated(words, i, active) {
 			return true
 		}
-		active = active || chatNouns[word] || chatVerbs[word]
 		repeated = repeated || word == "twice" || word == "thrice"
 	}
 	return repeated && active || counted && strings.Contains(" "+strings.Join(words, " ")+" ", " in a row ")
 }
 
-func timesRepeated(words []string, i int) bool {
+func timesRepeated(words []string, i int, active bool) bool {
 	if i == 0 || words[i] != "time" && words[i] != "times" {
 		return false
 	}
 	if isNumber(words[i-1], 2) {
-		return i+1 == len(words) || !multiplies(words[i+1])
+		return active || i+1 == len(words) || !multiplies(words[i+1])
 	}
 	return words[i] == "time" && isOrdinal(words[i-1])
 }

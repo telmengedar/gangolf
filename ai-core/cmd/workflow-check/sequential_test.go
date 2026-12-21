@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/telmengedar/gangolf/ai-core/internal/core"
+	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
@@ -187,6 +189,29 @@ func TestWorkflowCheckSequential_RecordsBothCallsOfARepeatReask(t *testing.T) {
 		if got.Gate != "pass" || got.Repeat != want.repeat || got.Reason != want.reason || got.Outcome != want.outcome {
 			t.Fatalf("call %d recorded gate=%q repeat=%v reason=%q outcome=%q, want %+v", i, got.Gate, got.Repeat, got.Reason, got.Outcome, want)
 		}
+	}
+}
+
+func TestWorkflowCheckSequential_LabelsEveryFallbackAsFallback(t *testing.T) {
+	t.Parallel()
+	for name, scenario := range map[string]struct {
+		replies []string
+		gate    string
+	}{
+		"retry repeats the prior reply again": {[]string{"Same answer.", "Same answer.", "Same answer."}, "pass"},
+		"retry fails into the fallback":       {[]string{"Plain answer.", processor.SafeFallback, processor.SafeFallback}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeProcessorReplying(t, nil, func(answer int) string { return scenario.replies[answer-1] })
+			result := replayScript(t, fake, nil, [][]line{{{Speaker: "Ada", Text: "one"}}, {{Speaker: "Ada", Text: "two"}}})
+			if !result.Completed || len(result.Calls) != 3 || len(result.Posts) != 2 || result.Posts[1].Text != core.SafeFallback {
+				t.Fatalf("scenario did not end in the fallback: completed=%v calls=%d posts=%+v", result.Completed, len(result.Calls), result.Posts)
+			}
+			if got := result.Calls[2]; got.Gate != scenario.gate || got.Delivered != core.SafeFallback || got.Outcome != "fallback" {
+				t.Fatalf("final call recorded gate=%q delivered=%q outcome=%q, want the fallback label", got.Gate, got.Delivered, got.Outcome)
+			}
+		})
 	}
 }
 

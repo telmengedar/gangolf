@@ -35,6 +35,11 @@ func TestChatFactGate_TrimsFrequencyClaim(t *testing.T) {
 		"times with a verb on no list":       "Noel keeps pointing out six times first. Try a better joke.",
 		"times at the end of the sentence":   "That is three times now. Try a better joke.",
 		"digit times":                        "That is 4 times today. Try a better joke.",
+		"times then the beside a chat verb":  "You asked three times the same question. Try a better joke.",
+		"times then more beside a chat verb": "You said it three times more. Try a better joke.",
+		"times then as beside a chat verb":   "Noel wrote that five times as if it helps. Try a better joke.",
+		"times then a beside a chat verb":    "You've posted it four times a minute. Try a better joke.",
+		"times then the beside a verb":       "You repeated it three times the whole stream. Try a better joke.",
 		"ordinal time":                       "You said that for the fifth time. Try a better joke.",
 		"digit ordinal time":                 "That is the 3rd time today. Try a better joke.",
 	} {
@@ -82,6 +87,8 @@ func TestChatFactGate_TrimsPositionClaim(t *testing.T) {
 		"ordinal before the noun":        "The fourth message was the worst. Try again.",
 		"digit ordinal":                  "Your 2nd message was fine. Try again.",
 		"relative position":              "You said it six messages ago. Try again.",
+		"noun no number word":            "You forgot a bracket in message no four. Try again.",
+		"noun no digit":                  "You forgot a bracket in message no 4. Try again.",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -102,6 +109,7 @@ func TestChatFactGate_OrdinalsFromSecondUp(t *testing.T) {
 		"That was your fourth message. Fine.":            chatfact.Position,
 		"See message no. 4 for that. Fine.":              chatfact.Position,
 		"Look at the second post. Fine.":                 chatfact.Position,
+		"Your second line was weaker. Fine.":             chatfact.Position,
 	} {
 		if verdict := chatfact.Check(draft, chat); !slices.Equal(verdict.Classes, []string{class}) || verdict.Text != "Fine." {
 			t.Fatalf("%q = %+v, want %s removed", draft, verdict, class)
@@ -115,10 +123,20 @@ func TestChatFactGate_OrdinalsFromSecondUp(t *testing.T) {
 		"Your 1st message was fine. Fine.",
 		"Messages no one reads are still messages. Fine.",
 		"The second line of defence holds. Fine.",
+		"The second line of defense holds. Fine.",
 	} {
 		if verdict := chatfact.Check(draft, chat); verdict.Text != draft || len(verdict.Classes) != 0 {
 			t.Fatalf("%q was changed: %+v", draft, verdict)
 		}
+	}
+}
+
+func TestChatFactGate_NoBeforeADigitAbbreviatesOnlyAsAWord(t *testing.T) {
+	t.Parallel()
+	chat := chatOf([]window.Said{said("Noel", "no")})
+	verdict := chatfact.Check("Nice piano. 4 messages of this. Fine.", chat)
+	if verdict.Text != "Nice piano. Fine." || !slices.Equal(verdict.Classes, []string{chatfact.Frequency}) {
+		t.Fatalf("a word ending in no merged two sentences: %+v", verdict)
 	}
 }
 
@@ -245,6 +263,8 @@ func TestChatFactGate_CleanDraftUntouched(t *testing.T) {
 		"Five times four is twenty.",
 		"It runs twice as fast and three times the size.",
 		"It was my first time here.",
+		"You said it one time. Fine.",
+		"You wrote that 1 time. Fine.",
 		"  odd   spacing, no claims here ",
 		"",
 	} {

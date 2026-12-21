@@ -117,13 +117,13 @@ func (r *recordingRunner) settle(posts []post, gates *gateRecorder) {
 			r.calls[i].Reason = gates.reasons[turn]
 		}
 		text, posted := delivered[turn]
-		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, final)
+		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, text, final)
 	}
 }
 
-func finalOutcome(posted bool, final *gateEntry) string {
+func finalOutcome(posted bool, text string, final *gateEntry) string {
 	switch {
-	case posted && final != nil && final.repeat:
+	case posted && text == core.SafeFallback:
 		return "fallback"
 	case posted && final != nil && final.outcome == "trimmed":
 		return "trimmed"
