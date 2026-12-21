@@ -112,7 +112,7 @@ func TestTurn_UnusablePrimary_UsesOneSharedRecoveryAllowance(t *testing.T) {
 					t.Fatalf("bounded identical recovery failed: %d requests", len(requests))
 				}
 				args := requests[0]["arguments"].(map[string]any)
-				if len(args) != 3 || args["persona"] != float64(92) || !reflect.DeepEqual(args["message"], []any{map[string]any{"speaker": "Bea", "text": "Gangolf, was gilt?"}}) || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
+				if len(args) != 4 || args["persona"] != float64(92) || !reflect.DeepEqual(args["message"], []any{map[string]any{"speaker": "Bea", "text": "Gangolf, was gilt?"}}) || requests[0]["processId"] != float64(81) || requests[0]["model"] != processor.DefaultModel {
 					t.Fatal("original request ABI or selector changed")
 				}
 				want := SafeFallback

@@ -106,10 +106,7 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 				t.Fatal("second request answered an echo or in-run observation")
 			}
 			history, ok := second["history"].([]any)
-			wantLines := 2
-			if scenario.failed {
-				wantLines = 1
-			}
+			wantLines := 1
 			if scenario.concurrent {
 				wantLines++
 			}
@@ -119,13 +116,14 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 			if !reflect.DeepEqual(history[0], map[string]any{"speaker": "Mara", "text": "first trigger"}) {
 				t.Fatal("reply attached to input the first workflow never saw")
 			}
+			wantPrevious := []any{"The first answer belongs to Gangolf."}
 			if scenario.failed {
-				return
+				wantPrevious = []any{}
 			}
-			if !reflect.DeepEqual(history[1], map[string]any{"speaker": "Gangolf", "text": "The first answer belongs to Gangolf.", "self": true}) {
-				t.Fatal("accepted first answer is absent from the second workflow request's own history line")
+			if !reflect.DeepEqual(second["previous_reply"], wantPrevious) {
+				t.Fatalf("second request previous_reply=%v, want %v", second["previous_reply"], wantPrevious)
 			}
-			if scenario.concurrent && !reflect.DeepEqual(history[2], map[string]any{"speaker": "Mara", "text": "arrived while the first answer was generated"}) {
+			if scenario.concurrent && !reflect.DeepEqual(history[1], map[string]any{"speaker": "Mara", "text": "arrived while the first answer was generated"}) {
 				t.Fatal("in-run context lost or attributed as answered")
 			}
 		})

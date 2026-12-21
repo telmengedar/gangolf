@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -44,17 +45,18 @@ func TestExecute_RealCoreProcessTurn_RecordsPrivateSink(t *testing.T) {
 				var req struct {
 					Model     string `json:"model"`
 					Arguments struct {
-						Message []window.Said `json:"message"`
-						History []window.Said `json:"history"`
+						Message       []window.Said `json:"message"`
+						History       []window.Said `json:"history"`
+						PreviousReply []string      `json:"previous_reply"`
 					} `json:"arguments"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
 				}
-				if req.Model != wantModel || len(req.Arguments.Message) != 1 || req.Arguments.Message[0] != (window.Said{Speaker: "Ada", Text: "correction: current fact"}) || len(req.Arguments.History) != 2 {
+				if req.Model != wantModel || len(req.Arguments.Message) != 1 || req.Arguments.Message[0] != (window.Said{Speaker: "Ada", Text: "correction: current fact"}) || len(req.Arguments.History) != 1 {
 					t.Errorf("actual core input=%+v", req)
 				}
-				if len(req.Arguments.History) != 2 || req.Arguments.History[1] != (window.Said{Speaker: "Gangolf", Text: "old reply", Own: true}) {
+				if !slices.Equal(req.Arguments.PreviousReply, []string{"old reply"}) {
 					t.Error("actual private adapter lost assistant provenance")
 				}
 				if !reply {

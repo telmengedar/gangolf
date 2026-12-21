@@ -67,19 +67,47 @@ func claim(sentence, draft string, chat processor.Chat) string {
 }
 
 func misattributed(sentence, draft string, chat processor.Chat) bool {
+	lines := visible(chat)
+	frames := framesOf(sentence, draft, chat, lines)
+	if len(frames) == 0 {
+		return quotedWithoutSubject(sentence, draft, chat, lines) || echoes(sentence, lines)
+	}
+	for _, f := range frames {
+		for _, fragment := range f.contents {
+			owners := ownersOf(lines, fragment)
+			if len(owners) > 0 && !slices.ContainsFunc(owners, f.subject.owns) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func visible(chat processor.Chat) []window.Said {
 	lines := slices.Concat(chat.Current, chat.Transcript)
+	for _, reply := range chat.PreviousReply {
+		lines = append(lines, window.Said{Text: reply, Own: true})
+	}
+	return lines
+}
+
+func ownersOf(lines []window.Said, fragment string) []window.Said {
+	var owners []window.Said
+	for _, line := range lines {
+		if mentions(line.Text, fragment) {
+			owners = append(owners, line)
+		}
+	}
+	return owners
+}
+
+func quotedWithoutSubject(sentence, draft string, chat processor.Chat, lines []window.Said) bool {
 	for _, q := range quotes([]rune(sentence)) {
 		fragment := normalize(q.inner)
 		if len([]rune(fragment)) < minQuoteRunes {
 			continue
 		}
-		var owners []window.Said
-		for _, line := range lines {
-			if mentions(line.Text, fragment) {
-				owners = append(owners, line)
-			}
-		}
-		if len(owners) > 0 && !supported(owners, draft, chat.Current) {
+		if owners := ownersOf(lines, fragment); len(owners) > 0 && !supported(owners, draft, chat.Current) {
 			return true
 		}
 	}

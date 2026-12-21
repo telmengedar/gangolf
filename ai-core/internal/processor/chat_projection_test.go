@@ -2,6 +2,7 @@ package processor_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,13 +85,13 @@ func TestChatProjection_NoMultiSpeakerEntries(t *testing.T) {
 		}
 		got[i] = entry.Speaker + ": " + entry.Text
 	}
-	want := []string{"Ada: context only", "Bob: the question", "Gangolf: the reply"}
+	want := []string{"Ada: context only", "Bob: the question"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("transcript = %v, want %v", got, want)
 	}
 }
 
-func TestChatProjection_OnlyLatestOwnReply(t *testing.T) {
+func TestChatProjection_OwnReplyOutsideTranscript(t *testing.T) {
 	t.Parallel()
 	r := newProjectionRig(t)
 	r.answer("Ada", "q1", "first reply")
@@ -104,25 +105,33 @@ func TestChatProjection_OnlyLatestOwnReply(t *testing.T) {
 		t.Fatalf("scenario did not build five exchanges: %d", len(batch.History))
 	}
 	chat := processor.ProjectChat(batch)
-	var own []window.Said
+	if !slices.Equal(chat.PreviousReply, []string{"third reply"}) {
+		t.Fatalf("previous reply = %q, want the latest non-fallback reply", chat.PreviousReply)
+	}
+	var got []string
 	for _, entry := range chat.Transcript {
-		if entry.Own {
-			own = append(own, entry)
+		if entry.Own || entry.Speaker == "Gangolf" || entry.Text == "first reply" || entry.Text == "third reply" || entry.Text == processor.SafeFallback || entry.Text == processor.ConversationalFallback {
+			t.Fatalf("own or fallback reply entered the transcript: %+v", entry)
 		}
-		if strings.Contains(entry.Text, "first reply") || strings.Contains(entry.Text, "second reply") || strings.Contains(entry.Text, "Ich bin da") || strings.Contains(entry.Text, "reliable reply") {
-			t.Fatalf("older or fallback reply reached the model: %+v", entry)
-		}
+		got = append(got, entry.Text)
 	}
-	if len(own) != 1 || own[0] != (window.Said{Speaker: "Gangolf", Text: "third reply", Own: true}) {
-		t.Fatalf("own entries = %+v, want only the latest real reply", own)
+	if strings.Join(got, "|") != "q2|q3|q4|q5" {
+		t.Fatalf("transcript = %v, want only the lines of others", got)
 	}
-	if got := chat.Transcript[len(chat.Transcript)-1]; got.Own || got.Text != "q5" {
-		t.Fatalf("own reply is not at its chronological position: transcript ends with %+v", got)
+}
+
+func TestChatProjection_OnlyFallbackReplies_PreviousReplyEmpty(t *testing.T) {
+	t.Parallel()
+	r := newProjectionRig(t)
+	r.answer("Ada", "q1", processor.SafeFallback)
+	r.answer("Ada", "q2", processor.ConversationalFallback)
+	r.say("Ada", "q3")
+	batch := r.take()
+	if len(batch.History) != 2 {
+		t.Fatalf("scenario did not build two exchanges: %d", len(batch.History))
 	}
-	for i, entry := range chat.Transcript {
-		if entry.Own && entry.Text == "third reply" && chat.Transcript[i-1].Text != "q3" {
-			t.Fatalf("own reply does not follow the line it answered: %+v", chat.Transcript)
-		}
+	if chat := processor.ProjectChat(batch); chat.PreviousReply == nil || len(chat.PreviousReply) != 0 {
+		t.Fatalf("previous reply = %#v, want an empty non-nil list", chat.PreviousReply)
 	}
 }
 
@@ -132,14 +141,8 @@ func TestChatProjection_NearFallbackOwnReplyStays(t *testing.T) {
 	r.answer("Ada", "q1", strings.ToUpper(processor.SafeFallback))
 	r.say("Ada", "q2")
 	chat := processor.ProjectChat(r.take())
-	var own []window.Said
-	for _, entry := range chat.Transcript {
-		if entry.Own {
-			own = append(own, entry)
-		}
-	}
-	if len(own) != 1 || own[0].Text != strings.ToUpper(processor.SafeFallback) {
-		t.Fatalf("own entries = %+v, want the near-fallback reply kept as the own line", own)
+	if !slices.Equal(chat.PreviousReply, []string{strings.ToUpper(processor.SafeFallback)}) {
+		t.Fatalf("previous reply = %q, want the near-fallback reply kept", chat.PreviousReply)
 	}
 }
 
@@ -174,9 +177,7 @@ func TestChatProjection_SameLineSpanAsExchanges(t *testing.T) {
 	}
 	var got []string
 	for _, entry := range processor.ProjectChat(batch).Transcript {
-		if !entry.Own {
-			got = append(got, entry.Speaker+": "+entry.Text)
-		}
+		got = append(got, entry.Speaker+": "+entry.Text)
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("other-speaker lines = %v, want the newest four exchanges' %v", got, want)

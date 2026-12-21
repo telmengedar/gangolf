@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,9 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests []struct {
 				Arguments struct {
-					Message []window.Said `json:"message"`
-					History []window.Said `json:"history"`
+					Message       []window.Said `json:"message"`
+					History       []window.Said `json:"history"`
+					PreviousReply []string      `json:"previous_reply"`
 				} `json:"arguments"`
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,8 +68,9 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 				}
 				var req struct {
 					Arguments struct {
-						Message []window.Said `json:"message"`
-						History []window.Said `json:"history"`
+						Message       []window.Said `json:"message"`
+						History       []window.Said `json:"history"`
+						PreviousReply []string      `json:"previous_reply"`
 					} `json:"arguments"`
 				}
 				json.NewDecoder(r.Body).Decode(&req)
@@ -92,10 +95,10 @@ func TestTurn_ProcessOutcomes_PreservesDeliveryAndWithholding(t *testing.T) {
 				t.Fatal("turn did not execute")
 			}
 			wantMessage := []window.Said{{Speaker: "Ada", Text: "correction: I live in Köln"}, {Speaker: "Mara", Text: "Gangolf, where does Ada live?"}}
-			if len(requests) != tc.calls || !reflect.DeepEqual(requests[0].Arguments.Message, wantMessage) || len(requests[0].Arguments.History) != 2 {
+			if len(requests) != tc.calls || !reflect.DeepEqual(requests[0].Arguments.Message, wantMessage) || len(requests[0].Arguments.History) != 1 {
 				t.Fatalf("actual workflow input/calls=%+v", requests)
 			}
-			if requests[0].Arguments.History[0] != (window.Said{Speaker: "Mara", Text: "Ada lives in Bonn"}) || requests[0].Arguments.History[1] != (window.Said{Speaker: "Gangolf", Text: "previous reply", Own: true}) {
+			if requests[0].Arguments.History[0] != (window.Said{Speaker: "Mara", Text: "Ada lives in Bonn"}) || !slices.Equal(requests[0].Arguments.PreviousReply, []string{"previous reply"}) {
 				t.Fatal("trusted own reply provenance lost in actual core request")
 			}
 			if tc.calls == 2 && !reflect.DeepEqual(requests[1].Arguments.Message, requests[0].Arguments.Message) {
@@ -219,10 +222,9 @@ func TestTurn_OperationalNoticeHistoryIsProjectedOnEveryWorkflowRequest(t *testi
 	wantHistory := []any{
 		map[string]any{"speaker": "Ada", "text": "previous failure question"},
 		map[string]any{"speaker": "Bea", "text": "previous ordinary question"},
-		map[string]any{"speaker": "Gangolf", "text": "previous reply", "self": true},
 	}
 	for i, args := range requests {
-		if !reflect.DeepEqual(args["history"], wantHistory) {
+		if !reflect.DeepEqual(args["history"], wantHistory) || !reflect.DeepEqual(args["previous_reply"], []any{"previous reply"}) {
 			t.Fatalf("request %d history=%v, want the operational notice omitted and the ordinary reply kept as the own line", i, args["history"])
 		}
 	}

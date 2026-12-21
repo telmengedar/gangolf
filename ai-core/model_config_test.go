@@ -188,7 +188,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				if mode == "workflow" {
 					var args map[string]json.RawMessage
-					if err := json.Unmarshal(requests[0]["arguments"], &args); err != nil || len(args) != 3 || string(args["message"]) != `[{"speaker":"Ada","text":"current input"}]` || string(args["persona"]) != "92" || args["model"] != nil {
+					if err := json.Unmarshal(requests[0]["arguments"], &args); err != nil || len(args) != 4 || string(args["message"]) != `[{"speaker":"Ada","text":"current input"}]` || string(args["persona"]) != "92" || args["model"] != nil {
 						t.Fatal("chat admissions changed or model entered arguments")
 					}
 					args = nil

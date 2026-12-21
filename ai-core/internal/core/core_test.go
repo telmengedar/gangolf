@@ -881,3 +881,31 @@ func TestRepeatedRetryIsWithheldAndMutesLaterPromptForOneHour(t *testing.T) {
 		t.Fatalf("fourth call = %+v, want expired violation notice", r.runner.calls)
 	}
 }
+
+func TestSanitize_StripsSelfSpeechLabel(t *testing.T) {
+	cases := map[string]string{
+		"Gangolf said: hello there":         "hello there",
+		"GangolfBot says:hello there":       "hello there",
+		"gangolf REPLIED: hello there":      "hello there",
+		"Gangolf replies:   hello there":    "hello there",
+		"Gangolf said: Gangolf: hello":      "hello",
+		"Gangolf said hello there":          "Gangolf said hello there",
+		"He said Gangolf said: hello there": "He said Gangolf said: hello there",
+	}
+	for reply, want := range cases {
+		posts := postedFor(t, reply)
+		if len(posts) != 1 || posts[0].text != want {
+			t.Errorf("reply %q: posts = %+v, want %q", reply, posts, want)
+		}
+	}
+}
+
+func TestSanitize_SpeechLabelOverAnEchoIsWithheld(t *testing.T) {
+	r := newRig(t)
+	r.bootstrap(t)
+	r.runner.result = processor.Result{Reply: "Gangolf said: what do you think about the new game"}
+	answerTurn(r, "what do you think about the new game")
+	if len(r.runner.calls) != 2 || len(r.messages.posts) != 0 {
+		t.Fatalf("calls = %d, posts = %+v, want the stripped echo withheld, re-asked once and not posted", len(r.runner.calls), r.messages.posts)
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,17 +19,15 @@ import (
 )
 
 type recordedRequest struct {
-	Message []window.Said `json:"message"`
-	History []window.Said `json:"history"`
+	Message       []window.Said `json:"message"`
+	History       []window.Said `json:"history"`
+	PreviousReply []string      `json:"previous_reply"`
 }
 
 func render(lines []window.Said) string {
 	rows := make([]string, len(lines))
 	for i, row := range lines {
 		rows[i] = row.Speaker + ": " + row.Text
-		if row.Own {
-			rows[i] += " (self)"
-		}
 	}
 	return strings.Join(rows, "\n")
 }
@@ -115,11 +115,11 @@ func TestWorkflowCheckSequential_FeedsEachReplyForward(t *testing.T) {
 	if len(requests[0].History) != 0 {
 		t.Fatalf("first turn had history: %+v", requests[0].History)
 	}
-	if got := render(requests[1].History); got != "Ada: first\nGangolf: answer-1 (self)" {
-		t.Fatalf("second turn lost the fed-forward reply: %q", got)
+	if got := render(requests[1].History); got != "Ada: first" || !slices.Equal(requests[1].PreviousReply, []string{"answer-1"}) {
+		t.Fatalf("second turn lost the fed-forward reply: history %q, previous reply %q", got, requests[1].PreviousReply)
 	}
-	if got := render(requests[2].History); got != "Ada: first\nAda: second\nGangolf: answer-2 (self)" {
-		t.Fatalf("third turn did not keep only the latest own reply: %q", got)
+	if got := render(requests[2].History); got != "Ada: first\nAda: second" || !slices.Equal(requests[2].PreviousReply, []string{"answer-2"}) {
+		t.Fatalf("third turn did not keep only the latest own reply: history %q, previous reply %q", got, requests[2].PreviousReply)
 	}
 }
 
@@ -131,8 +131,8 @@ func TestWorkflowCheckSequential_InRunLineBecomesContextOnly(t *testing.T) {
 		wantMessage string
 		wantHistory string
 	}{
-		{"line marked as arriving during the run", true, "Cara: second", "Ada: first\nGangolf: answer-1 (self)\nBob: arrived mid-run"},
-		{"same line unmarked arrives with its turn", false, "Bob: arrived mid-run\nCara: second", "Ada: first\nGangolf: answer-1 (self)"},
+		{"line marked as arriving during the run", true, "Cara: second", "Ada: first\nBob: arrived mid-run"},
+		{"same line unmarked arrives with its turn", false, "Bob: arrived mid-run\nCara: second", "Ada: first"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
@@ -168,7 +168,7 @@ func TestWorkflowCheckSequential_RecordsRawAndDelivered(t *testing.T) {
 			t.Fatalf("call %d recorded raw=%v delivered=%q gate=%q reason=%q outcome=%q, want %+v", i, got.Result["reply"], got.Delivered, got.Gate, got.Reason, got.Outcome, want)
 		}
 	}
-	if len(result.Calls[1].Chat.Current) != 1 || result.Calls[1].Chat.Current[0].Text != "two" || render(result.Calls[1].Chat.Transcript) != "Ada: one\nGangolf: Plain answer. (self)" {
+	if len(result.Calls[1].Chat.Current) != 1 || result.Calls[1].Chat.Current[0].Text != "two" || render(result.Calls[1].Chat.Transcript) != "Ada: one" || !slices.Equal(result.Calls[1].Chat.PreviousReply, []string{"Plain answer."}) {
 		t.Fatalf("call did not record the projected input: %+v", result.Calls[1].Chat)
 	}
 }
@@ -226,7 +226,7 @@ func TestWorkflowCheckSequential_PreservesTurnGrouping(t *testing.T) {
 	if render(requests[0].Message) != "Ada: alpha\nBob: beta" || render(requests[1].Message) != "Cara: gamma" {
 		t.Fatalf("turn grouping changed: %q then %q", render(requests[0].Message), render(requests[1].Message))
 	}
-	if got := render(requests[1].History); got != "Ada: alpha\nBob: beta\nGangolf: answer-1 (self)" {
+	if got := render(requests[1].History); got != "Ada: alpha\nBob: beta" {
 		t.Fatalf("grouped turn did not stay attributed line by line in later history: %q", got)
 	}
 	if result.Calls[0].Turn != 1 || result.Calls[1].Turn != 2 {
@@ -240,7 +240,7 @@ func TestWorkflowCheckSequential_VirtualClockEvictsByAge(t *testing.T) {
 		name        string
 		gapMs       int64
 		wantHistory int
-	}{{"gap within window age keeps the earlier exchange", 60 * 1000, 2}, {"gap beyond window age clears the earlier exchange", 8 * 60 * 1000, 0}, {"line aged exactly the window age after settling is kept", 7*60*1000 - 2000, 2}, {"line one second past the window age after settling is cleared", 7*60*1000 - 1000, 0}} {
+	}{{"gap within window age keeps the earlier exchange", 60 * 1000, 1}, {"gap beyond window age clears the earlier exchange", 8 * 60 * 1000, 0}, {"line aged exactly the window age after settling is kept", 7*60*1000 - 2000, 1}, {"line one second past the window age after settling is cleared", 7*60*1000 - 1000, 0}} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeProcessor(t, nil)
@@ -269,7 +269,7 @@ func TestWorkflowCheckSequential_VirtualClockNeverMovesBackward(t *testing.T) {
 	if !result.Completed || len(requests) != 2 || len(requests[0].History) != 1 {
 		t.Fatalf("seed line did not survive the first turn: completed=%v requests=%d", result.Completed, len(requests))
 	}
-	if got := render(requests[1].History); got != "Ada: first\nGangolf: answer-1 (self)" {
+	if got := render(requests[1].History); got != "Ada: first" {
 		t.Fatalf("second turn landing inside the previous settle moved the clock back and kept the aged seed: %q", got)
 	}
 }
@@ -387,5 +387,62 @@ func TestExecute_SequentialTimeout_HungTurnEndsReplayIncomplete(t *testing.T) {
 	result := replayWithTimeout(t, fake, 1, nil, [][]line{{{Speaker: "Ada", Text: "one"}}, {{Speaker: "Ada", Text: "two"}}, {{Speaker: "Ada", Text: "three"}}})
 	if result.Completed || len(fake.received()) != 2 || len(result.Posts) != 1 {
 		t.Fatalf("hung second turn did not end the replay: completed=%v requests=%d posts=%d", result.Completed, len(fake.received()), len(result.Posts))
+	}
+}
+
+func TestExecute_SyntheticScripts_ReplayEveryTurnWithTheOwnReplyApart(t *testing.T) {
+	t.Parallel()
+	for name, turns := range map[string]int{"F1": 4, "F2": 4, "F3": 3, "F4": 13} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := os.ReadFile("testdata/script-" + name + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var script request
+			if err := json.Unmarshal(raw, &script); err != nil {
+				t.Fatal(err)
+			}
+			fake := newFakeProcessor(t, nil)
+			result := replayScript(t, fake, script.History, script.Turns)
+			requests := fake.received()
+			if !result.Completed || len(requests) != turns || len(script.Turns) != turns {
+				t.Fatalf("script did not replay its %d turns: completed=%v requests=%d", turns, result.Completed, len(requests))
+			}
+			for i, got := range requests {
+				if i > 0 && !slices.Equal(got.PreviousReply, []string{fmt.Sprintf("answer-%d", i)}) {
+					t.Fatalf("turn %d previous reply = %q, want the previous answer", i+1, got.PreviousReply)
+				}
+				for _, entry := range slices.Concat(got.Message, got.History) {
+					if entry.Speaker == "Gangolf" || entry.Own {
+						t.Fatalf("turn %d carries an own entry in its lines: %+v", i+1, entry)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestExecute_SeededOwnReply_ReachesFirstTurnAsPreviousReply(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/script-F3.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script request
+	if err := json.Unmarshal(raw, &script); err != nil {
+		t.Fatal(err)
+	}
+	var seededOwn []string
+	for _, seeded := range script.History {
+		if seeded.Own {
+			seededOwn = append(seededOwn, seeded.Text)
+		}
+	}
+	fake := newFakeProcessor(t, nil)
+	replayScript(t, fake, script.History, script.Turns)
+	first := fake.received()[0]
+	if len(seededOwn) != 2 || !slices.Equal(first.PreviousReply, seededOwn[1:]) || len(first.History) != 2 || render(first.History[:1]) != "Kestrel: the soup recipe you gave me last week never worked for anyone here" {
+		t.Fatalf("seeded own replies = %d, first request previous reply = %q, history = %q", len(seededOwn), first.PreviousReply, render(first.History))
 	}
 }

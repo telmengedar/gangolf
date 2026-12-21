@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestChatFactGate_TrimmedDraftIsPostedAndOnlyItIsRemembered(t *testing.T) {
 		t.Fatalf("posts = %+v, want the trimmed remainder then the next answer", r.messages.posts)
 	}
 	second := r.runner.calls[1]
-	if len(second.history) != 1 || second.history[0].Reply != "Keep going." || len(second.chat.Transcript) != 2 || second.chat.Transcript[1].Text != "Keep going." || !second.chat.Transcript[1].Own {
+	if len(second.history) != 1 || second.history[0].Reply != "Keep going." || !slices.Equal(second.chat.PreviousReply, []string{"Keep going."}) {
 		t.Fatalf("second call = %+v, want only the delivered text remembered as the own line", second)
 	}
 	logs := r.logs.String()
@@ -61,7 +62,7 @@ func TestCore_GateWithheldRetryIsSilentWithoutViolation(t *testing.T) {
 	answerTurn(r, "second question")
 
 	third := r.runner.calls[2]
-	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "A third draft." || len(third.history) != 1 || third.history[0].Reply != "" || len(third.chat.Transcript) != 1 || third.chat.Transcript[0].Own {
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "A third draft." || len(third.history) != 1 || third.history[0].Reply != "" || len(third.chat.PreviousReply) != 0 {
 		t.Fatalf("posts = %+v, third call = %+v, want the withheld turn absent from history", r.messages.posts, third)
 	}
 	if len(third.chat.Current) != 1 || strings.Contains(third.input, "currently muted") {
@@ -137,5 +138,32 @@ func TestChatFactGate_DoesNotSeeTheMuteNotice(t *testing.T) {
 	last := r.messages.posts[len(r.messages.posts)-1].text
 	if last != `You were told "currently muted" for it. Fine answer.` || strings.Contains(r.logs.String(), "outcome=trimmed") || strings.Contains(r.logs.String(), "outcome=withheld") {
 		t.Fatalf("last post = %q, logs = %s, want the draft delivered untouched", last, r.logs.String())
+	}
+}
+
+func TestCore_EchoOfAViewerLineIsReaskedOnce(t *testing.T) {
+	r := newRig(t)
+	r.bootstrap(t)
+	r.runner.results = []processor.Result{{Reply: "What do you think about the new game!"}, {Reply: "Fresh take."}}
+	answerTurn(r, "what do you think about the new game")
+	if len(r.runner.calls) != 2 || len(r.messages.posts) != 1 || r.messages.posts[0].text != "Fresh take." {
+		t.Fatalf("calls = %d, posts = %+v, want one re-ask and the fresh draft posted", len(r.runner.calls), r.messages.posts)
+	}
+	logs := r.logs.String()
+	if !strings.Contains(logs, "outcome=chat-fact-reask") || !strings.Contains(logs, "classes=[quote]") {
+		t.Fatalf("logs = %s, want the quote class on the re-ask", logs)
+	}
+}
+
+func TestChatFactGate_ShortEchoOfAGreeting_IsPostedOnce(t *testing.T) {
+	r := newRig(t)
+	r.bootstrap(t)
+	r.runner.result = processor.Result{Reply: "Hi!"}
+	answerTurn(r, "hi")
+	if len(r.runner.calls) != 1 || len(r.runner.calls[0].chat.Current) != 1 || r.runner.calls[0].chat.Current[0].Text != "hi" {
+		t.Fatalf("calls = %+v, want one call that answers the greeting", r.runner.calls)
+	}
+	if len(r.messages.posts) != 1 || r.messages.posts[0].text != "Hi!" {
+		t.Fatalf("posts = %+v, want the greeting answered in kind", r.messages.posts)
 	}
 }

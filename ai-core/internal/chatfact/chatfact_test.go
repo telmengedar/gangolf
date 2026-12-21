@@ -199,8 +199,8 @@ func TestChatFactGate_QuoteOverMultiSpeakerMessage(t *testing.T) {
 	t.Parallel()
 	chat := chatOf([]window.Said{said("Mara", "maybe ten"), said("Noel", "nah")})
 	unnamed := chatfact.Check(`You said "maybe ten" there. Bold.`, chat)
-	if len(chat.Current) != 2 || !slices.Equal(unnamed.Classes, []string{chatfact.Quote}) || unnamed.Text != "Bold." {
-		t.Fatalf("quote over two speakers without a name was not removed: %+v", unnamed)
+	if len(chat.Current) != 2 || len(unnamed.Classes) != 0 || unnamed.Text != `You said "maybe ten" there. Bold.` {
+		t.Fatalf("quote of one of two addressed speakers was touched: %+v", unnamed)
 	}
 	named := chatfact.Check(`Mara said "maybe ten" there. Bold.`, chat)
 	if len(named.Classes) != 0 || named.Text != `Mara said "maybe ten" there. Bold.` {
@@ -220,7 +220,9 @@ func TestChatFactGate_QuoteMatching(t *testing.T) {
 		"a quote of the minimum length is checked":           {`You said "yes" earlier. Bold.`, "Bold."},
 		"a quote below the minimum length is not checked":    {`You said "no" earlier. Bold.`, `You said "no" earlier. Bold.`},
 		"a fragment inside a longer line is matched":         {`You said "maybe ten" earlier. Bold.`, "Bold."},
-		"an owner named inside the quote is not named":       {`You said "noel was here today" earlier. Bold.`, "Bold."},
+		"a frame subject that is not the owner is checked":   {`Dana said "noel was here today" earlier. Bold.`, "Bold."},
+		"an owner named inside the quote is not named":       {`The line "noel was here today" is a classic. Bold.`, "Bold."},
+		"an owner named outside the quote is named":          {`Noel is here, the line "noel was here today" is a classic. Bold.`, `Noel is here, the line "noel was here today" is a classic. Bold.`},
 		"his own line containing the fragment inside a word": {`You said "ten" earlier. Bold.`, "Bold."},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -15,7 +15,9 @@ var positionNouns = wordSet("message", "messages", "msg", "msgs", "line", "lines
 
 var chatNouns = wordSet("round", "rounds", "copy", "copies", "repeat", "repeats", "complaint", "complaints", "accusation", "accusations", "insult", "insults", "claim", "claims", "rant", "rants", "spam", "message", "messages", "msg", "msgs", "line", "lines", "post", "posts", "comment", "comments", "reply", "replies")
 
-var chatVerbs = wordSet("said", "say", "says", "saying", "typed", "type", "types", "wrote", "write", "writes", "written", "posted", "asked", "ask", "asks", "sent", "send", "repeated", "spammed", "complained", "mentioned", "claimed", "told", "called", "spelled", "spell", "misspelled", "misspell", "whined", "begged", "insisted", "accused", "raised", "pasted")
+var countedNouns = wordSet("paragraph", "paragraphs", "sentence", "sentences", "word", "words", "thought", "thoughts", "essay", "essays", "question", "questions", "point", "points", "take", "takes", "attempt", "attempts", "tries", "version", "versions", "excuse", "excuses", "argument", "arguments")
+
+var chatVerbs = wordSet("said", "say", "says", "saying", "typed", "type", "types", "wrote", "write", "writes", "written", "posted", "asked", "ask", "asks", "sent", "send", "repeated", "spammed", "complained", "mentioned", "claimed", "told", "called", "spelled", "spell", "misspelled", "misspell", "whined", "begged", "insisted", "accused", "raised", "pasted", "typing", "writing", "posting", "asking", "repeating", "spamming", "claiming", "sending", "complaining", "mentioning", "telling", "calling", "spelling", "misspelling", "whining", "begging", "insisting", "accusing", "raising", "pasting")
 
 var multiplierFollowers = wordSet("as", "the", "a", "an", "per", "more", "less", "than", "faster", "slower", "bigger", "larger", "smaller", "better", "worse", "higher", "lower", "longer", "shorter", "stronger", "harder", "easier", "louder", "cheaper", "heavier", "older", "younger")
 
@@ -103,7 +105,7 @@ func frequent(words []string) bool {
 	for i, word := range words {
 		if isNumber(word, 2) {
 			counted = true
-			if near(words, i+1, 3, chatNouns) {
+			if near(words, i+1, 3, chatNouns) || near(words, i+1, 3, countedNouns) {
 				return true
 			}
 		}

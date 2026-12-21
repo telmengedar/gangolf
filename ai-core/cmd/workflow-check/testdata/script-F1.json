@@ -1,0 +1,39 @@
+{
+ "history": [],
+ "turns": [
+  [
+   {
+    "speaker": "Moss",
+    "text": "pass",
+    "atMs": 0
+   }
+  ],
+  [
+   {
+    "speaker": "Moss",
+    "text": "twelve, probably",
+    "atMs": 4000,
+    "inRun": true
+   },
+   {
+    "speaker": "Kestrel",
+    "text": "somebody tell the bot that a nickname is not a contract",
+    "atMs": 70000
+   }
+  ],
+  [
+   {
+    "speaker": "Kestrel",
+    "text": "scroll up, gangolf: the pass and the twelve came from moss, not from me",
+    "atMs": 120000
+   }
+  ],
+  [
+   {
+    "speaker": "Moss",
+    "text": "is the stream lagging again or is it only my connection",
+    "atMs": 160000
+   }
+  ]
+ ]
+}

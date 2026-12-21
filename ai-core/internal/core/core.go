@@ -372,13 +372,19 @@ func trimLead(text string) string {
 	return strings.TrimLeftFunc(text, func(r rune) bool { return r == '!' || unicode.IsSpace(r) })
 }
 
+var labelEnds = []string{":", " said:", " says:", " replied:", " replies:"}
+
 func stripLabel(text string, labels []string) (string, bool) {
 	for _, label := range labels {
 		n := len(label)
-		if n == 0 || len(text) <= n || text[n] != ':' || !strings.EqualFold(text[:n], label) {
+		if n == 0 || len(text) <= n || !strings.EqualFold(text[:n], label) {
 			continue
 		}
-		return text[n+1:], true
+		for _, end := range labelEnds {
+			if len(text) >= n+len(end) && strings.EqualFold(text[n:n+len(end)], end) {
+				return text[n+len(end):], true
+			}
+		}
 	}
 	return text, false
 }
