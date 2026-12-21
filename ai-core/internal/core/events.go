@@ -184,9 +184,10 @@ func (c *Core) ingestEvent(line window.Line, all bool) {
 			copied := line
 			copied.Key = target
 			copied.CannotStartRun = short
-			c.windows.Ingest([]window.Line{copied}, c.now())
-			if all || c.closing[target] {
-				c.windows.MarkAnswered(target)
+			added := c.windows.Ingest([]window.Line{copied}, c.now())
+			closing := c.closing[target]
+			if added > 0 && (all || closing) && c.windows.MarkLineAnswered(target, line.ID) && closing {
+				c.log.Info("kept a line written during the run as context", "service", target.Service, "channel", target.Channel, "id", line.ID)
 			}
 		}
 	} else if !c.unlisted[line.Key] {

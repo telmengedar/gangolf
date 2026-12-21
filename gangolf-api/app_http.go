@@ -530,11 +530,11 @@ func (s *server) tokensHTTP(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	var input struct {
-		Name        *string     `json:"name"`
-		Scope       string      `json:"scope"`
-		ChannelIDs  []string    `json:"channelIds"`
-		Permissions []string    `json:"permissions"`
-		ExpiresAt   tokenExpiry `json:"expiresAt"`
+		Name        *string    `json:"name"`
+		Scope       string     `json:"scope"`
+		ChannelIDs  []string   `json:"channelIds"`
+		Permissions []string   `json:"permissions"`
+		ExpiresAt   *time.Time `json:"expiresAt"`
 	}
 	if !appBody(w, r, &input) {
 		return
@@ -546,7 +546,6 @@ func (s *server) tokensHTTP(ctx context.Context, w http.ResponseWriter, r *http.
 	if input.Scope == "" {
 		input.Scope = "api"
 	}
-	maximum, def := 365*24*time.Hour, 30*24*time.Hour
 	if input.Permissions == nil {
 		input.Permissions = []string{"host"}
 	}
@@ -555,7 +554,6 @@ func (s *server) tokensHTTP(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	if input.Scope == "channel-read" {
-		maximum, def = 30*24*time.Hour, 24*time.Hour
 		if len(input.ChannelIDs) == 0 || !sameJSON(input.Permissions, []string{"host"}) {
 			failure(w, 400, "invalid_token")
 			return
@@ -589,20 +587,9 @@ func (s *server) tokensHTTP(ctx context.Context, w http.ResponseWriter, r *http.
 		}
 	}
 	now := s.now().UTC()
-	expires := input.ExpiresAt.value
-	if !input.ExpiresAt.present || expires != nil {
-		deadline := now.Add(maximum)
-		if p.ExpiresAt != nil && p.ExpiresAt.Before(deadline) {
-			deadline = *p.ExpiresAt
-		}
-		if expires == nil {
-			value := now.Add(def)
-			if value.After(deadline) {
-				value = deadline
-			}
-			expires = &value
-		}
-		if !expires.After(now) || expires.After(deadline) {
+	expires := input.ExpiresAt
+	if expires != nil {
+		if !expires.After(now) {
 			failure(w, 400, "invalid_token")
 			return
 		}

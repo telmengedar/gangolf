@@ -287,6 +287,33 @@ func TestMemoryReviewFailureIsNotRetriedOrLoggedAsRawText(t *testing.T) {
 	}
 }
 
+func TestMemoryReviewLogsTheTerminalStepOfAThoughtRun(t *testing.T) {
+	r := newRig(t)
+	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4), review: func(context.Context) (processor.MemoryResult, error) {
+		return processor.MemoryResult{State: "abstained", ModelCalls: 2, Thought: &processor.ThoughtMetadata{TerminalStep: "return_screened"}}, nil
+	}}
+	logs := &memoryLog{}
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.messages.onList = func(n int) {
+		switch n {
+		case 2:
+			r.messages.add(channel, "Mara", "hello", r.clock)
+		case 3:
+			r.advance(3 * time.Second)
+		case 4:
+			receiveReview(t, reviewer.calls)
+		case 6:
+			cancel()
+		}
+	}
+	finishes(t, "core did not stop", func() { c.RunFixture(ctx) })
+	if !strings.Contains(logs.String(), "memory review finished") || !strings.Contains(logs.String(), "outcome=abstained") || !strings.Contains(logs.String(), "terminalStep=return_screened") {
+		t.Fatalf("logs=%s", logs.String())
+	}
+}
+
 func TestQueuedReviewFreezesHistoryBeforeTheWorkerCanDispatchIt(t *testing.T) {
 	r := newRig(t)
 	release := make(chan struct{})

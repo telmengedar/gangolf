@@ -57,8 +57,10 @@ func TestOperatorAdminKeyRenewalBeyondOriginalCutoff(t *testing.T) {
 			f, s, userID, oldToken := operatorKeyFixture(t)
 			originalNow := s.now()
 			originalExpiry := originalNow.Add(30 * 24 * time.Hour)
-			requested := originalExpiry.Add(time.Hour).Format(time.RFC3339Nano)
-			status(t, appRequest(t, s, "POST", "/api/v3/users/"+userID+"/tokens", oldToken, `{"permissions":["admin","host"],"expiresAt":"`+requested+`"}`), 400)
+			oldID, _, _ := strings.Cut(oldToken, ".")
+			old := f.legacy.cfg.APIKeys[oldID]
+			old.ExpiresAt = &originalExpiry
+			f.legacy.cfg.APIKeys[oldID] = old
 			later := originalNow.Add(time.Duration(days) * 24 * time.Hour)
 			s.now = func() time.Time { return later }
 			if days > 30 {
@@ -69,14 +71,14 @@ func TestOperatorAdminKeyRenewalBeyondOriginalCutoff(t *testing.T) {
 			writes := f.writes
 			output := filepath.Join(t.TempDir(), "renewed.key")
 			result, err := s.operatorAdminKey(context.Background(), userID, "", output, nil)
-			if err != nil || result.UserID != userID || !result.ExpiresAt.Equal(later.Add(30*24*time.Hour)) || !result.ExpiresAt.After(originalExpiry) {
-				t.Fatalf("renewal cutoff did not advance: %v", err)
+			if err != nil || result.UserID != userID || result.ExpiresAt != nil {
+				t.Fatalf("renewal did not issue an undated key: %v", err)
 			}
 			token := savedOperatorKey(t, output)
 			status(t, appRequest(t, s, "GET", "/api/v3/users", token, ""), 200)
 			key := f.legacy.cfg.APIKeys[result.KeyID]
-			if key.Scope != "api" || !reflect.DeepEqual(key.Permissions, []string{"admin", "host"}) || len(key.ChannelIDs) != 0 || key.ExpiresAt == nil {
-				t.Fatal("operator key did not retain fixed finite scope")
+			if key.Scope != "api" || !reflect.DeepEqual(key.Permissions, []string{"admin", "host"}) || len(key.ChannelIDs) != 0 || key.ExpiresAt != nil {
+				t.Fatal("operator key did not retain fixed undated scope")
 			}
 			after, _ := json.Marshal(f.legacy.cfg)
 			var restored authConfig
@@ -86,8 +88,6 @@ func TestOperatorAdminKeyRenewalBeyondOriginalCutoff(t *testing.T) {
 			if string(preserved) != string(before) || len(f.nodes) != profileCount || f.writes-writes != 1 {
 				t.Fatal("renewal changed existing config/profile or wrote more than one auth replacement")
 			}
-			tooLate := result.ExpiresAt.Add(time.Hour).Format(time.RFC3339Nano)
-			status(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", token, `{"expiresAt":"`+tooLate+`"}`), 400)
 			beyondCutoff := originalExpiry.Add(24 * time.Hour)
 			if later.After(beyondCutoff) {
 				beyondCutoff = later
@@ -159,7 +159,7 @@ func TestOperatorAdminKeyTargetBoundary(t *testing.T) {
 }
 
 func TestOperatorAdminKeyExpiry(t *testing.T) {
-	for _, mode := range []string{"default", "offset", "maximum", "past", "now", "too-late"} {
+	for _, mode := range []string{"default", "offset", "maximum", "far-future", "past", "now"} {
 		t.Run(mode, func(t *testing.T) {
 			f, s, userID, _ := operatorKeyFixture(t)
 			now := s.now().UTC()
@@ -176,27 +176,28 @@ func TestOperatorAdminKeyExpiry(t *testing.T) {
 				expiry = &value
 			case "now":
 				expiry = &now
-			case "too-late":
-				value := now.Add(365*24*time.Hour + time.Nanosecond)
+			case "far-future":
+				value := now.Add(10 * 365 * 24 * time.Hour)
 				expiry = &value
 			}
 			before := f.writes
 			result, err := s.operatorAdminKey(context.Background(), userID, "", filepath.Join(t.TempDir(), "expiry.key"), expiry)
-			if mode == "past" || mode == "now" || mode == "too-late" {
+			if mode == "past" || mode == "now" {
 				if err == nil || f.writes != before {
 					t.Fatal("invalid expiry activated key")
 				}
 				return
 			}
-			if err != nil || result.ExpiresAt.Location() != time.UTC || f.legacy.cfg.APIKeys[result.KeyID].ExpiresAt == nil {
-				t.Fatal("finite UTC expiry missing")
+			stored := f.legacy.cfg.APIKeys[result.KeyID].ExpiresAt
+			if err != nil || mode == "default" && (result.ExpiresAt != nil || stored != nil) {
+				t.Fatalf("default key is dated: %v", err)
 			}
-			expected := now.Add(30 * 24 * time.Hour)
-			if expiry != nil {
-				expected = expiry.UTC()
+			if mode == "default" {
+				return
 			}
-			if !result.ExpiresAt.Equal(expected) {
-				t.Fatal("expiry changed")
+			expected := expiry.UTC()
+			if result.ExpiresAt == nil || stored == nil || result.ExpiresAt.Location() != time.UTC || !result.ExpiresAt.Equal(expected) || !stored.Equal(expected) {
+				t.Fatal("explicit UTC expiry missing or changed")
 			}
 		})
 	}
@@ -309,8 +310,12 @@ func TestOperatorAdminKeyCommandIsolation(t *testing.T) {
 	}
 	token := savedOperatorKey(t, output)
 	var result operatorKey
-	if json.Unmarshal(printed, &result) != nil || result.UserID != userID || result.KeyID == "" || result.ExpiresAt.IsZero() || result.File != output || strings.Contains(string(printed), token) {
+	if json.Unmarshal(printed, &result) != nil || result.UserID != userID || result.KeyID == "" || result.File != output || strings.Contains(string(printed), token) {
 		t.Fatal("command output omitted metadata or disclosed secret")
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(printed, &fields) != nil || string(fields["expiresAt"]) != "null" || result.ExpiresAt != nil {
+		t.Fatal("default command output is not undated")
 	}
 	explicit := time.Now().Add(48 * time.Hour).In(time.FixedZone("offset", 3600))
 	second := filepath.Join(t.TempDir(), "explicit.key")
@@ -318,7 +323,8 @@ func TestOperatorAdminKeyCommandIsolation(t *testing.T) {
 		return adminKeyCommand([]string{"--user-id", userID, "--output", second, "--expires-at", explicit.Format(time.RFC3339Nano)})
 	})
 	secondToken := savedOperatorKey(t, second)
-	if err != nil || json.Unmarshal(printed, &result) != nil || !result.ExpiresAt.Equal(explicit) || result.ExpiresAt.Location() != time.UTC || strings.Contains(string(printed), secondToken) {
+	result = operatorKey{}
+	if err != nil || json.Unmarshal(printed, &result) != nil || result.ExpiresAt == nil || !result.ExpiresAt.Equal(explicit) || result.ExpiresAt.Location() != time.UTC || strings.Contains(string(printed), secondToken) {
 		t.Fatal("explicit command expiry or output invalid")
 	}
 	writes := f.writes
@@ -329,7 +335,7 @@ func TestOperatorAdminKeyCommandIsolation(t *testing.T) {
 	}
 }
 
-func TestHTTPTokenIssuerExpiryCapUnchanged(t *testing.T) {
+func TestHTTPTokenDatedIssuerChildren(t *testing.T) {
 	f, s := newResourceFixture(t)
 	expiry := s.now().Add(2 * time.Hour)
 	key := f.legacy.cfg.APIKeys["key"]
@@ -339,6 +345,7 @@ func TestHTTPTokenIssuerExpiryCapUnchanged(t *testing.T) {
 	host := issueAppTestToken(t, s, hostID, `{}`)
 	hostChannel := createAppTestChannel(t, s, host, "host")
 	adminChannel := createAppTestChannel(t, s, "key.secret", "admin")
+	later := expiry.Add(time.Hour)
 	for _, test := range []struct{ user, token, channel, permissions string }{{"7", "key.secret", adminChannel, `["admin","host"]`}, {hostID, host, hostChannel, `["host"]`}} {
 		for _, scope := range []string{"api", "channel-read"} {
 			input := map[string]any{"scope": scope}
@@ -351,13 +358,16 @@ func TestHTTPTokenIssuerExpiryCapUnchanged(t *testing.T) {
 			}
 			raw, _ := json.Marshal(input)
 			row := appRow(t, appRequest(t, s, "POST", "/api/v3/users/"+test.user+"/tokens", test.token, string(raw)), 201)
-			expires, err := time.Parse(time.RFC3339Nano, row["expiresAt"].(string))
-			if err != nil || !expires.Equal(expiry) {
-				t.Fatal("HTTP issuer deadline was amplified")
+			if expires, present := row["expiresAt"]; !present || expires != nil {
+				t.Fatal("undated child under a dated issuer became dated")
 			}
-			input["expiresAt"] = expiry.Add(time.Hour)
+			input["expiresAt"] = later
 			raw, _ = json.Marshal(input)
-			status(t, appRequest(t, s, "POST", "/api/v3/users/"+test.user+"/tokens", test.token, string(raw)), 400)
+			row = appRow(t, appRequest(t, s, "POST", "/api/v3/users/"+test.user+"/tokens", test.token, string(raw)), 201)
+			expires, err := time.Parse(time.RFC3339Nano, row["expiresAt"].(string))
+			if err != nil || !expires.Equal(later) {
+				t.Fatal("dated child was capped to the issuer deadline")
+			}
 		}
 	}
 }
@@ -387,7 +397,7 @@ func TestOperatorAdminKeyWithoutPreviousAppKeys(t *testing.T) {
 	before, _ := json.Marshal(f.legacy.cfg.Users)
 	output := filepath.Join(t.TempDir(), "recovered.key")
 	result, err := s.operatorAdminKey(context.Background(), userID, "", output, nil)
-	if err != nil || len(f.legacy.cfg.APIKeys) != 1 || result.ExpiresAt.IsZero() {
+	if err != nil || len(f.legacy.cfg.APIKeys) != 1 || result.ExpiresAt != nil || f.legacy.cfg.APIKeys[result.KeyID].ExpiresAt != nil {
 		t.Fatal("operator recovery required an old app key")
 	}
 	token := savedOperatorKey(t, output)

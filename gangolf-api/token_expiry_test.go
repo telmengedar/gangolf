@@ -36,9 +36,30 @@ func TestTokenExplicitNullNever(t *testing.T) {
 	}
 }
 
-func TestTokenExpiryFiniteDefaultsAndCaps(t *testing.T) {
+func TestTokenAbsentExpiryNever(t *testing.T) {
 	for _, scope := range []string{"api", "channel-read"} {
-		for _, mode := range []string{"default", "clamped", "finite", "offset", "past", "now", "zero", "scope-limit", "issuer-limit"} {
+		t.Run(scope, func(t *testing.T) {
+			f, s := newResourceFixture(t)
+			input := map[string]any{"scope": scope}
+			if scope == "channel-read" {
+				input["channelIds"] = []string{createAppTestChannel(t, s, "key.secret", "owned")}
+			}
+			raw, _ := json.Marshal(input)
+			row := appRow(t, appRequest(t, s, "POST", "/api/v3/users/current/tokens", "key.secret", string(raw)), 201)
+			expiry, present := row["expiresAt"]
+			if !present || expiry != nil {
+				t.Fatalf("absent expiry became finite: %v", expiry)
+			}
+			if f.legacy.cfg.APIKeys[row["id"].(string)].ExpiresAt != nil {
+				t.Fatal("absent expiry was not persisted nil")
+			}
+		})
+	}
+}
+
+func TestTokenExplicitExpiry(t *testing.T) {
+	for _, scope := range []string{"api", "channel-read"} {
+		for _, mode := range []string{"finite", "offset", "beyond-old-scope-maximum", "past", "now", "zero"} {
 			t.Run(scope+"/"+mode, func(t *testing.T) {
 				f, s := newResourceFixture(t)
 				input := map[string]any{"scope": scope}
@@ -46,18 +67,7 @@ func TestTokenExpiryFiniteDefaultsAndCaps(t *testing.T) {
 					input["channelIds"] = []string{createAppTestChannel(t, s, "key.secret", "owned")}
 				}
 				now := s.now()
-				maximum, def := 365*24*time.Hour, 30*24*time.Hour
-				if scope == "channel-read" {
-					maximum, def = 30*24*time.Hour, 24*time.Hour
-				}
-				expected := now.Add(def)
-				if mode == "clamped" || mode == "issuer-limit" {
-					expiry := now.Add(2 * time.Hour)
-					key := f.legacy.cfg.APIKeys["key"]
-					key.ExpiresAt = &expiry
-					f.legacy.cfg.APIKeys["key"] = key
-					expected = expiry
-				}
+				var expected time.Time
 				want := 201
 				switch mode {
 				case "finite":
@@ -66,6 +76,9 @@ func TestTokenExpiryFiniteDefaultsAndCaps(t *testing.T) {
 				case "offset":
 					expected = now.Add(time.Hour)
 					input["expiresAt"] = expected.In(time.FixedZone("offset", 2*3600)).Format(time.RFC3339Nano)
+				case "beyond-old-scope-maximum":
+					expected = now.Add(400 * 24 * time.Hour)
+					input["expiresAt"] = expected.Format(time.RFC3339Nano)
 				case "past":
 					input["expiresAt"] = now.Add(-time.Second).Format(time.RFC3339Nano)
 					want = 400
@@ -75,12 +88,6 @@ func TestTokenExpiryFiniteDefaultsAndCaps(t *testing.T) {
 				case "zero":
 					input["expiresAt"] = "0001-01-01T00:00:00Z"
 					want = 400
-				case "scope-limit":
-					input["expiresAt"] = now.Add(maximum + time.Second).Format(time.RFC3339Nano)
-					want = 400
-				case "issuer-limit":
-					input["expiresAt"] = now.Add(3 * time.Hour).Format(time.RFC3339Nano)
-					want = 400
 				}
 				before := f.writes
 				raw, _ := json.Marshal(input)
@@ -88,14 +95,14 @@ func TestTokenExpiryFiniteDefaultsAndCaps(t *testing.T) {
 				row := appRow(t, w, want)
 				if want == 400 {
 					if row["code"] != "invalid_token" || f.writes != before {
-						t.Fatal("finite policy failure changed semantics or wrote state")
+						t.Fatal("explicit expiry failure changed semantics or wrote state")
 					}
 					return
 				}
 				expiry, err := time.Parse(time.RFC3339Nano, row["expiresAt"].(string))
 				stored := f.legacy.cfg.APIKeys[row["id"].(string)].ExpiresAt
 				if err != nil || !expiry.Equal(expected) || stored == nil || !stored.Equal(expected) || stored.Location() != time.UTC {
-					t.Fatal("finite default/cap/UTC changed")
+					t.Fatal("explicit expiry or UTC normalisation changed")
 				}
 			})
 		}
@@ -187,7 +194,7 @@ func TestTokenNeverSurvivesIssuerExpiryAndDeletion(t *testing.T) {
 			issuer.ExpiresAt = &deadline
 			f.legacy.cfg.APIKeys["key"] = issuer
 			alice := createAppTestUser(t, s, "Alice")
-			finite := issueAppTestToken(t, s, alice, `{}`)
+			finite := issueAppTestToken(t, s, alice, `{"expiresAt":"`+deadline.Format(time.RFC3339)+`"}`)
 			channel := createAppTestChannel(t, s, finite, "owned")
 			admin := issueAppTestToken(t, s, "7", `{"permissions":["admin","host"],"expiresAt":null}`)
 			read := issueAppTestToken(t, s, alice, `{"scope":"channel-read","channelIds":["`+channel+`"],"expiresAt":null}`)

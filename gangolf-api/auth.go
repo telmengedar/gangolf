@@ -124,7 +124,7 @@ func (s *server) authorize(ctx context.Context, r *http.Request, c *authConfig, 
 		if !ok || !u.Enabled || !hasHost(u.Permissions) {
 			return principal{}, http.StatusForbidden
 		}
-		return s.boundPrincipal(ctx, c, principal{UserID: strconv.FormatInt(n, 10), Permissions: u.Permissions, ManagedOnly: u.ManagedOnly, ExpiresAt: &expires.Time})
+		return s.boundPrincipal(ctx, c, principal{UserID: strconv.FormatInt(n, 10), Permissions: u.Permissions, ManagedOnly: u.ManagedOnly})
 	}
 	id, secret, ok := strings.Cut(token, ".")
 	if !ok || id == "" || secret == "" {
@@ -157,7 +157,7 @@ func (s *server) authorize(ctx context.Context, r *http.Request, c *authConfig, 
 	if scope == "channel-read" && (r.Method != http.MethodGet || !(r.URL.Path == "/api/v3/events" || r.URL.Path == "/api/v3/messages" || strings.HasPrefix(r.URL.Path, "/api/v3/messages/") || r.URL.Path == "/api/v3/channels" || strings.HasPrefix(r.URL.Path, "/api/v3/channels/"))) {
 		return principal{}, http.StatusForbidden
 	}
-	return s.boundPrincipal(ctx, c, principal{UserID: k.UserID, Permissions: permissions, Scope: scope, ChannelIDs: k.ChannelIDs, KeyID: id, ManagedOnly: user.ManagedOnly, ExpiresAt: k.ExpiresAt})
+	return s.boundPrincipal(ctx, c, principal{UserID: k.UserID, Permissions: permissions, Scope: scope, ChannelIDs: k.ChannelIDs, KeyID: id, ManagedOnly: user.ManagedOnly})
 }
 
 func (s *server) jwtKey(ctx context.Context, target, kid string) (*rsa.PublicKey, error) {

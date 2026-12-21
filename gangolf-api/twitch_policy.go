@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type principal struct {
@@ -15,7 +14,6 @@ type principal struct {
 	ChannelIDs  []string
 	KeyID       string
 	ManagedOnly bool
-	ExpiresAt   *time.Time
 }
 
 func (p principal) admin() bool {
