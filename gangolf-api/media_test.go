@@ -732,17 +732,31 @@ func TestMediaSeedCLI(t *testing.T) {
 	mediaWant(t, s, "GET", "/api/v3/clips", "", 200)
 }
 func TestMediaConfiguredReadiness(t *testing.T) {
-	for _, mode := range []string{"healthy", "empty", "unavailable", "wrong-auth", "wrong-tenant", "disabled", "primary-failure"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct{ mode, step string }{
+		{"healthy", ""},
+		{"disabled", ""},
+		{"primary-failure", "configuration"},
+		{"divoid-down", "configuration"},
+		{"corrupt-message", "messages"},
+		{"corrupt-message-and-rejected-key", "messages"},
+		{"unavailable", "media_login"},
+		{"rejected-key", "media_login"},
+		{"wrong-user", "media_login"},
+		{"empty", "media_catalogue"},
+		{"wrong-auth", "media_catalogue"},
+		{"wrong-tenant", "media_catalogue"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
 			f, auth, s := newMediaFixture(t)
-			expected := 503
-			switch mode {
-			case "healthy":
-				expected = 200
+			switch tc.mode {
 			case "empty":
 				f.catalog.Content = nil
 			case "unavailable":
 				f.fail = "all"
+			case "rejected-key":
+				s.media.graph.token = "revoked-test-token"
+			case "wrong-user":
+				f.owner = 3
 			case "wrong-auth":
 				c := f.state(t)
 				c.AuthConfigID = "99"
@@ -754,21 +768,61 @@ func TestMediaConfiguredReadiness(t *testing.T) {
 			case "disabled":
 				s.media = nil
 				f.fail = "all"
-				expected = 200
 			case "primary-failure":
 				auth.fail = "identity"
+			case "divoid-down":
+				down := httptest.NewServer(http.NotFoundHandler())
+				down.Close()
+				base, _ := url.Parse(down.URL + "/api")
+				s.graph.base, s.media.graph.base = base, base
+			case "corrupt-message", "corrupt-message-and-rejected-key":
+				if tc.mode == "corrupt-message-and-rejected-key" {
+					s.media.graph.token = "revoked-test-token"
+				}
+				content := "{}"
+				auth.nodes[100] = node{ID: 100, Type: batchType, Root: 10, Owner: 20, Access: json.RawMessage(`"None"`), Content: &content, ContentType: "application/json"}
+				auth.edges = append(auth.edges, relation{Source: 100, Target: 11, Type: "None"})
 			}
-			w := mediaWant(t, s, "GET", "/api/i1/readiness", "", expected)
-			if expected == 200 && !strings.Contains(w.Body.String(), `"ready"`) || expected == 503 && !strings.Contains(w.Body.String(), `"unready"`) {
-				t.Fatal("readiness representation")
+			status, body := 200, `{"status":"ready"}`
+			if tc.step != "" {
+				status, body = 503, `{"status":"unready","step":"`+tc.step+`"}`
+			}
+			w := mediaWant(t, s, "GET", "/api/i1/readiness", "", status)
+			if w.Body.String() != body+"\n" {
+				t.Fatalf("readiness representation %q", w.Body.String())
+			}
+			if s.media != nil {
+				if !s.media.mu.TryLock() {
+					t.Fatal("media lock held after readiness")
+				}
+				s.media.mu.Unlock()
 			}
 			mediaWant(t, s, "GET", "/api/i1/health", "", 200)
 			if f.writes != 0 || len(f.queries) != 0 {
 				t.Fatal("readiness mutated or queried archive")
 			}
-			if mode != "primary-failure" {
+			if tc.step != "configuration" && tc.step != "messages" {
 				mediaWant(t, s, "GET", "/api/v3/messages", "", 200)
 			}
 		})
+	}
+}
+func TestMediaReadinessReadsCatalogueUnderMediaLock(t *testing.T) {
+	_, _, s := newMediaFixture(t)
+	reads := 0
+	next := s.media.graph.http.Transport
+	s.media.graph.http.Transport = groupTypeTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("id") == "901" {
+			reads++
+			if s.media.mu.TryLock() {
+				s.media.mu.Unlock()
+				t.Error("catalogue read without media lock")
+			}
+		}
+		return next.RoundTrip(r)
+	})
+	mediaWant(t, s, "GET", "/api/i1/readiness", "", 200)
+	if reads != 1 {
+		t.Fatalf("catalogue reads=%d", reads)
 	}
 }

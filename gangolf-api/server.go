@@ -82,17 +82,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/i1/readiness" {
-		_, err := s.graph.loadConfig(ctx)
-		if err == nil {
-			_, err = s.graph.list(ctx)
-		}
-		if err == nil && s.media != nil {
-			s.media.mu.Lock()
-			_, err = s.media.load(ctx)
-			s.media.mu.Unlock()
-		}
-		if err != nil {
-			respond(w, 503, map[string]string{"status": "unready"})
+		if step := s.unreadyStep(ctx); step != "" {
+			respond(w, 503, map[string]string{"status": "unready", "step": step})
 			return
 		}
 		respond(w, 200, map[string]string{"status": "ready"})
@@ -153,6 +144,27 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.get(ctx, w, r, s.policy(p, cfg))
+}
+
+func (s *server) unreadyStep(ctx context.Context) string {
+	if _, err := s.graph.loadConfig(ctx); err != nil {
+		return "configuration"
+	}
+	if _, err := s.graph.list(ctx); err != nil {
+		return "messages"
+	}
+	if s.media == nil {
+		return ""
+	}
+	if owner, err := s.media.graph.serviceIdentity(ctx); err != nil || owner != 4 {
+		return "media_login"
+	}
+	s.media.mu.Lock()
+	defer s.media.mu.Unlock()
+	if _, err := s.media.load(ctx); err != nil {
+		return "media_catalogue"
+	}
+	return ""
 }
 
 func (s *server) post(ctx context.Context, w http.ResponseWriter, r *http.Request, policy messagePolicy) {
