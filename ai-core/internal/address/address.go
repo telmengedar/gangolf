@@ -154,3 +154,14 @@ func wordSet(words ...string) map[string]bool {
 	}
 	return set
 }
+
+// Names reports whether text mentions name as a whole word, with or without a leading @.
+func Names(text, name string) bool {
+	want := strings.ToLower(name)
+	for _, t := range tokenize(strings.ToLower(text)) {
+		if t.word == want {
+			return true
+		}
+	}
+	return false
+}

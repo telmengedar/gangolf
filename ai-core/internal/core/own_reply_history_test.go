@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,7 +62,7 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 				})
 			}))
 			t.Cleanup(process.Close)
-			f := newLiveRig(t, processor.NewProcess(process.URL, 50, 51, processor.DefaultModel, process.Client()), nil)
+			f := newLiveRig(t, processor.NewProcess(process.URL, 50, processor.DefaultModel, process.Client()), nil)
 			f.submission.Store(scenario.submitted)
 			f.failPost.Store(scenario.failed)
 			if scenario.duringPost {
@@ -101,38 +102,17 @@ func TestEventRun_PostOutcome_SecondWorkflowRequestRetainsOwnReply(t *testing.T)
 			case <-time.After(4 * time.Second):
 				t.Fatal("second workflow request did not arrive")
 			}
-			if second["message"] != "Mara: second trigger" {
-				t.Fatal("second request answered an echo or in-run observation")
-			}
-			history, ok := second["history"].([]any)
-			wantExchanges := 1
+			want := []string{"Mara: first trigger"}
 			if scenario.concurrent {
-				wantExchanges = 2
+				want = append(want, "Mara: arrived while the first answer was generated")
 			}
-			if !ok || len(history) != wantExchanges {
-				t.Fatalf("second request history exchanges=%v", second["history"])
+			if !scenario.failed {
+				want = append(want, "Gangolf (you): The first answer belongs to Gangolf.")
 			}
-			exchange := history[0].(map[string]any)
-			_, hasReply := exchange["reply"]
-			t.Logf("first_posts=%d workflow_requests=%d history_exchanges=%d own_reply_present=%t concurrent_input_grouped=%t", f.posts.Load(), runs.Load(), len(history), hasReply, strings.Contains(exchange["input"].(string), "arrived while"))
-			if scenario.failed {
-				if hasReply {
-					t.Fatal("failed public attempt became an assistant history reply")
-				}
-				return
-			}
-			reply, ok := exchange["reply"].(map[string]any)
-			if !ok || reply["role"] != "assistant" || reply["author"] != "Gangolf" || reply["text"] != "The first answer belongs to Gangolf." {
-				t.Fatal("accepted first answer is absent from the second workflow request's assistant history")
-			}
-			if exchange["input"] != "Mara: first trigger" {
-				t.Fatal("reply attached to input the first workflow never saw")
-			}
-			if scenario.concurrent {
-				later := history[1].(map[string]any)
-				if later["input"] != "Mara: arrived while the first answer was generated" || later["reply"] != nil {
-					t.Fatal("in-run context lost or attributed as answered")
-				}
+			want = append(want, ">>> Mara: second trigger")
+			wantArguments := map[string]any{"transcript": strings.Join(want, "\n"), "addressees": "Mara"}
+			if !reflect.DeepEqual(second, wantArguments) {
+				t.Fatalf("second request arguments=%v, want %v", second, wantArguments)
 			}
 		})
 	}

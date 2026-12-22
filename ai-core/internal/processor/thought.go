@@ -42,7 +42,7 @@ func NewThoughtProcess(base string, processID int64, model string, client *http.
 	if client == nil {
 		client = &http.Client{Timeout: MemoryReviewTimeout}
 	}
-	return &ThoughtClient{process: NewProcess(base, processID, 0, model, client)}
+	return &ThoughtClient{process: NewProcess(base, processID, model, client)}
 }
 
 // Review retains attributed evidence and accepts only a matching native persistence receipt.

@@ -39,6 +39,7 @@ type posted struct {
 type call struct {
 	input   string
 	history []window.Exchange
+	chat    processor.Chat
 }
 
 type fakeMessages struct {
@@ -105,8 +106,8 @@ type fakeRunner struct {
 	during  func()
 }
 
-func (f *fakeRunner) Run(_ context.Context, input string, history []window.Exchange) (processor.Result, error) {
-	f.calls = append(f.calls, call{input: input, history: history})
+func (f *fakeRunner) Run(_ context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
+	f.calls = append(f.calls, call{input: input, history: history, chat: chat})
 	if f.during != nil {
 		f.during()
 	}
@@ -868,12 +869,33 @@ func TestRepeatedRetryIsWithheldAndMutesLaterPromptForOneHour(t *testing.T) {
 	if len(r.runner.calls) != 3 || !strings.Contains(r.runner.calls[2].input, "currently muted") || !strings.Contains(r.runner.calls[2].input, "1 times in the last hour") {
 		t.Fatalf("third call = %+v, want recent violation notice", r.runner.calls)
 	}
+	if transcript := r.runner.calls[2].chat.Transcript; !strings.HasSuffix(transcript, "\n\nYou violated your contract 1 times in the last hour and are currently muted. Your response is delivered only after you start following your task.") || !strings.Contains(transcript, ">>> vesper: second new question\n\n") {
+		t.Fatalf("third call chat = %q, want the notice as the closing paragraph below the pending line", transcript)
+	}
 
 	r.advance(time.Hour)
 	r.messages.add(channel, "vesper", "after decay", r.clock)
 	r.tick()
 	r.settle()
-	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") {
+	if len(r.runner.calls) != 4 || strings.Contains(r.runner.calls[3].input, "currently muted") || strings.Contains(r.runner.calls[3].chat.Transcript, "muted") {
 		t.Fatalf("fourth call = %+v, want expired violation notice", r.runner.calls)
+	}
+}
+
+func TestSanitize_StripsSelfSpeechLabel(t *testing.T) {
+	cases := map[string]string{
+		"Gangolf said: hello there":         "hello there",
+		"GangolfBot says:hello there":       "hello there",
+		"gangolf REPLIED: hello there":      "hello there",
+		"Gangolf replies:   hello there":    "hello there",
+		"Gangolf said: Gangolf: hello":      "hello",
+		"Gangolf said hello there":          "Gangolf said hello there",
+		"He said Gangolf said: hello there": "He said Gangolf said: hello there",
+	}
+	for reply, want := range cases {
+		posts := postedFor(t, reply)
+		if len(posts) != 1 || posts[0].text != want {
+			t.Errorf("reply %q: posts = %+v, want %q", reply, posts, want)
+		}
 	}
 }

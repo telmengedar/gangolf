@@ -88,7 +88,7 @@ type errorEnvelope struct {
 }
 
 // Run asks processor to answer input given the earlier conversation.
-func (c *Client) Run(ctx context.Context, input string, history []window.Exchange) (Result, error) {
+func (c *Client) Run(ctx context.Context, input string, history []window.Exchange, _ Chat) (Result, error) {
 	body, err := c.request(ctx, input, history, "/runs", nil)
 	if err != nil {
 		return Result{}, err

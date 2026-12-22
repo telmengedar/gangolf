@@ -18,7 +18,6 @@ import (
 type ProcessClient struct {
 	base      string
 	processID int64
-	personaID int64
 	model     string
 	http      *http.Client
 }
@@ -49,20 +48,20 @@ func (e *ProcessError) Error() string {
 
 func (e *ProcessError) Unwrap() error { return e.Cause }
 
-// NewProcess binds the chat workflow and its current, separately published policy.
-func NewProcess(base string, processID, personaID int64, model string, client *http.Client) *ProcessClient {
+// NewProcess binds the chat workflow.
+func NewProcess(base string, processID int64, model string, client *http.Client) *ProcessClient {
 	if client == nil {
 		client = &http.Client{Timeout: RunTimeout}
 	}
-	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, personaID: personaID, model: model, http: client}
+	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, model: model, http: client}
 }
 
-// Run retains attributed conversation as data and returns only declared final output.
-func (c *ProcessClient) Run(ctx context.Context, input string, history []window.Exchange) (Result, error) {
-	if c.processID <= 0 || c.personaID <= 0 {
+// Run hands the rendered chat to the workflow as two plain strings and returns only declared final output.
+func (c *ProcessClient) Run(ctx context.Context, _ string, _ []window.Exchange, chat Chat) (Result, error) {
+	if c.processID <= 0 {
 		return Result{}, &ProcessError{Code: "invalid_binding", ProcessID: c.processID}
 	}
-	status, body, err := c.requestProcess(ctx, map[string]any{"message": input, "history": workflowHistory(history), "persona": c.personaID})
+	status, body, err := c.requestProcess(ctx, map[string]any{"transcript": chat.Transcript, "addressees": chat.Addressees})
 	if err != nil {
 		return Result{}, err
 	}
@@ -70,8 +69,8 @@ func (c *ProcessClient) Run(ctx context.Context, input string, history []window.
 }
 
 func workflowHistory(history []window.Exchange) []workflowExchange {
-	if len(history) > 4 {
-		history = history[len(history)-4:]
+	if len(history) > window.ExchangeLimit {
+		history = history[len(history)-window.ExchangeLimit:]
 	}
 	exchanges := make([]workflowExchange, len(history))
 	for i, item := range history {

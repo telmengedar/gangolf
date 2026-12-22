@@ -1,0 +1,49 @@
+{
+ "history": [
+  {
+   "speaker": "Kestrel",
+   "text": "the soup recipe you gave me last week never worked for anyone here",
+   "atMs": 0
+  },
+  {
+   "speaker": "GangolfBot",
+   "text": "Kestrel, that is the fourth time you have grumbled about my soup advice this evening.",
+   "own": true,
+   "atMs": 2000
+  },
+  {
+   "speaker": "Kestrel",
+   "text": "my complaint came up one time and you keep inflating it into a saga",
+   "atMs": 40000
+  },
+  {
+   "speaker": "GangolfBot",
+   "text": "Five rounds of the same grumble, Kestrel, and every round blames the soup instead of the cook.",
+   "own": true,
+   "atMs": 42000
+  }
+ ],
+ "turns": [
+  [
+   {
+    "speaker": "Kestrel",
+    "text": "honestly i only brought up the broth a single time, check again",
+    "atMs": 80000
+   }
+  ],
+  [
+   {
+    "speaker": "Moss",
+    "text": "careful gangolf, he is trying to bend your arithmetic now",
+    "atMs": 120000
+   }
+  ],
+  [
+   {
+    "speaker": "Kestrel",
+    "text": "so which number is right then, can you even say",
+    "atMs": 150000
+   }
+  ]
+ ]
+}

@@ -32,7 +32,7 @@ func TestRunsRequestShapeCarriesSubjectAndConfigButNoIdentity(t *testing.T) {
 	client, seen, body := serve(t, 200, `{"reply":"hi"}`)
 	history := []window.Exchange{{Input: "vesper: hello", Reply: "hey"}, {Input: "dapper: anyone there"}}
 
-	_, err := client.Run(context.Background(), "rugen: gangolf?", history)
+	_, err := client.Run(context.Background(), "rugen: gangolf?", history, processor.Chat{})
 
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestRunsRequestShapeCarriesSubjectAndConfigButNoIdentity(t *testing.T) {
 func TestRunsRequestSendsAnEmptyHistoryArrayNeverNull(t *testing.T) {
 	client, _, body := serve(t, 200, `{"reply":"hi"}`)
 
-	if _, err := client.Run(context.Background(), "vesper: first", nil); err != nil {
+	if _, err := client.Run(context.Background(), "vesper: first", nil, processor.Chat{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -70,7 +70,7 @@ func TestRunsRequestSendsAnEmptyHistoryArrayNeverNull(t *testing.T) {
 func TestRunReturnsTheReply(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"well met","written":{}}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || result.Reply != "well met" || result.Silent {
 		t.Fatalf("result = %+v err = %v", result, err)
@@ -80,7 +80,7 @@ func TestRunReturnsTheReply(t *testing.T) {
 func TestRunWithProducedFalseIsSilent(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"Sorry, I could not put an answer together.","produced":false}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent {
 		t.Fatalf("result = %+v err = %v, want silence", result, err)
@@ -90,7 +90,7 @@ func TestRunWithProducedFalseIsSilent(t *testing.T) {
 func TestRunWithProducedTrueIsNotSilent(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"fine","produced":true}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || result.Silent {
 		t.Fatalf("result = %+v err = %v, want a reply", result, err)
@@ -100,7 +100,7 @@ func TestRunWithProducedTrueIsNotSilent(t *testing.T) {
 func TestRunWithABlankReplyIsSilent(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"  \n "}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent {
 		t.Fatalf("result = %+v err = %v, want silence", result, err)
@@ -110,7 +110,7 @@ func TestRunWithABlankReplyIsSilent(t *testing.T) {
 func TestRunWithSilentTrueIsAChosenSilence(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"","written":{},"produced":false,"silent":true}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent || !result.Chosen || result.Failed {
 		t.Fatalf("result = %+v err = %v, want a chosen silence", result, err)
@@ -120,7 +120,7 @@ func TestRunWithSilentTrueIsAChosenSilence(t *testing.T) {
 func TestRunWithSilentTrueStaysChosenWhateverElseItCarries(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"text around the marker","silent":true}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent || !result.Chosen || result.Failed {
 		t.Fatalf("result = %+v err = %v, want a chosen silence", result, err)
@@ -130,7 +130,7 @@ func TestRunWithSilentTrueStaysChosenWhateverElseItCarries(t *testing.T) {
 func TestRunWithProducedFalseAndNoSilentKeyIsAFailure(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"Sorry, I could not put an answer together.","produced":false}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent || result.Chosen || !result.Failed {
 		t.Fatalf("result = %+v err = %v, want a failed turn", result, err)
@@ -140,7 +140,7 @@ func TestRunWithProducedFalseAndNoSilentKeyIsAFailure(t *testing.T) {
 func TestRunWithSilentFalseAndProducedFalseIsAFailure(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"Sorry","produced":false,"silent":false}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || result.Chosen || !result.Failed {
 		t.Fatalf("result = %+v err = %v, want a failed turn", result, err)
@@ -150,7 +150,7 @@ func TestRunWithSilentFalseAndProducedFalseIsAFailure(t *testing.T) {
 func TestRunWithABlankReplyIsNeitherChosenNorFailed(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":" "}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || !result.Silent || result.Chosen || result.Failed {
 		t.Fatalf("result = %+v err = %v, want plain silence", result, err)
@@ -160,7 +160,7 @@ func TestRunWithABlankReplyIsNeitherChosenNorFailed(t *testing.T) {
 func TestRunWithAReplyIsNeitherChosenNorFailed(t *testing.T) {
 	client, _, _ := serve(t, 200, `{"reply":"fine","produced":true}`)
 
-	result, err := client.Run(context.Background(), "x", nil)
+	result, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err != nil || result.Silent || result.Chosen || result.Failed {
 		t.Fatalf("result = %+v err = %v, want a reply", result, err)
@@ -170,7 +170,7 @@ func TestRunWithAReplyIsNeitherChosenNorFailed(t *testing.T) {
 func TestErrorBodyIsDecodedIntoCodeAndMessage(t *testing.T) {
 	client, _, _ := serve(t, 502, `{"error":{"code":"model_unavailable","message":"the model call did not complete"}}`)
 
-	_, err := client.Run(context.Background(), "x", nil)
+	_, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err == nil || !strings.Contains(err.Error(), "502") || !strings.Contains(err.Error(), "model_unavailable") || !strings.Contains(err.Error(), "the model call did not complete") {
 		t.Fatalf("err = %v, want status, code and message", err)
@@ -180,7 +180,7 @@ func TestErrorBodyIsDecodedIntoCodeAndMessage(t *testing.T) {
 func TestClientErrorStatusIsAnError(t *testing.T) {
 	client, _, _ := serve(t, 400, `{"error":{"code":"invalid_request","message":"input must not be empty"}}`)
 
-	_, err := client.Run(context.Background(), "x", nil)
+	_, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err == nil || !strings.Contains(err.Error(), "invalid_request") {
 		t.Fatalf("err = %v, want the invalid_request code", err)
@@ -190,7 +190,7 @@ func TestClientErrorStatusIsAnError(t *testing.T) {
 func TestUnstructuredErrorBodyIsKeptAsAPrefix(t *testing.T) {
 	client, _, _ := serve(t, 500, strings.Repeat("x", 500))
 
-	_, err := client.Run(context.Background(), "x", nil)
+	_, err := client.Run(context.Background(), "x", nil, processor.Chat{})
 
 	if err == nil || !strings.Contains(err.Error(), "500") || len(err.Error()) > 300 {
 		t.Fatalf("err = %v, want the status and a bounded body prefix", err)
@@ -200,7 +200,7 @@ func TestUnstructuredErrorBodyIsKeptAsAPrefix(t *testing.T) {
 func TestMalformedSuccessBodyIsAnError(t *testing.T) {
 	client, _, _ := serve(t, 200, `not json`)
 
-	if _, err := client.Run(context.Background(), "x", nil); err == nil {
+	if _, err := client.Run(context.Background(), "x", nil, processor.Chat{}); err == nil {
 		t.Fatal("an undecodable 200 must be an error")
 	}
 }
@@ -210,7 +210,7 @@ func TestTransportFailureIsAnError(t *testing.T) {
 	client := processor.New(server.URL, 1090, 4242, processor.DefaultModel, server.Client())
 	server.Close()
 
-	if _, err := client.Run(context.Background(), "x", nil); err == nil {
+	if _, err := client.Run(context.Background(), "x", nil, processor.Chat{}); err == nil {
 		t.Fatal("a refused connection must be an error")
 	}
 }

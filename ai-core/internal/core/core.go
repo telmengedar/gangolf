@@ -20,9 +20,6 @@ const (
 	Settle = 2 * time.Second
 
 	personaName = "Gangolf"
-	// repeatHistoryExchangeLimit mirrors processor HistoryExchangeLimit from
-	// DiVoid #16291/#16334. Processor may cut further for its byte safety limit.
-	repeatHistoryExchangeLimit = 4
 
 	outcomeAddressedElsewhere = "addressed-elsewhere"
 	outcomeTooShort           = "too-short"
@@ -36,7 +33,7 @@ type Messages interface {
 
 // Runner is processor's run endpoint as the core uses it.
 type Runner interface {
-	Run(ctx context.Context, input string, history []window.Exchange) (processor.Result, error)
+	Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error)
 }
 
 // Config carries what the core needs to know about its deployment.
@@ -116,12 +113,17 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	}
 	now := c.now()
 	c.pruneViolations(key, now)
-	input := c.withMuteNotice(key, batch.Input)
+	notice := c.muteNotice(key)
+	input := batch.Input
+	if notice != "" {
+		input = appendNotice(input, notice)
+	}
+	chat := processor.RenderChat(batch, notice)
 	started := now
 	if ctx.Err() != nil {
 		return true
 	}
-	result, err := c.runner.Run(ctx, input, batch.History)
+	result, err := c.runner.Run(ctx, input, batch.History, chat)
 	if ctx.Err() != nil {
 		return true
 	}
@@ -138,7 +140,7 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		if ctx.Err() != nil {
 			return true
 		}
-		retry, retryErr := c.runner.Run(ctx, input, batch.History)
+		retry, retryErr := c.runner.Run(ctx, input, batch.History, chat)
 		took += c.now().Sub(retryStarted)
 		if ctx.Err() != nil || cancelledRun(retryErr) {
 			return true
@@ -199,12 +201,12 @@ func (c *Core) pruneViolations(key window.Key, now time.Time) {
 	}
 }
 
-func (c *Core) withMuteNotice(key window.Key, input string) string {
+func (c *Core) muteNotice(key window.Key) string {
 	count := len(c.violations[key])
 	if count == 0 {
-		return input
+		return ""
 	}
-	return appendNotice(input, fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count))
+	return fmt.Sprintf("You violated your contract %d times in the last hour and are currently muted. Your response is delivered only after you start following your task.", count)
 }
 
 func appendNotice(input, notice string) string {
@@ -223,8 +225,8 @@ func repeated(reply string, history []window.Exchange) bool {
 	}
 	// Processor renders only the newest four exchanges; its byte safety cut
 	// can make the visible history smaller still.
-	if len(history) > repeatHistoryExchangeLimit {
-		history = history[len(history)-repeatHistoryExchangeLimit:]
+	if len(history) > window.ExchangeLimit {
+		history = history[len(history)-window.ExchangeLimit:]
 	}
 	for _, exchange := range history {
 		for _, previous := range strings.Split(exchange.Reply, "\n") {
@@ -326,13 +328,19 @@ func trimLead(text string) string {
 	return strings.TrimLeftFunc(text, func(r rune) bool { return r == '!' || unicode.IsSpace(r) })
 }
 
+var labelEnds = []string{":", " (you):", " said:", " says:", " replied:", " replies:"}
+
 func stripLabel(text string, labels []string) (string, bool) {
 	for _, label := range labels {
 		n := len(label)
-		if n == 0 || len(text) <= n || text[n] != ':' || !strings.EqualFold(text[:n], label) {
+		if n == 0 || len(text) <= n || !strings.EqualFold(text[:n], label) {
 			continue
 		}
-		return text[n+1:], true
+		for _, end := range labelEnds {
+			if len(text) >= n+len(end) && strings.EqualFold(text[n:n+len(end)], end) {
+				return text[n+len(end):], true
+			}
+		}
 	}
 	return text, false
 }

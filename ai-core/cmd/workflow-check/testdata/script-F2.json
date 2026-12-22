@@ -1,0 +1,38 @@
+{
+ "history": [],
+ "turns": [
+  [
+   {
+    "speaker": "Kestrel",
+    "text": "gangolf you still can't follow a conversation",
+    "atMs": 0
+   }
+  ],
+  [
+   {
+    "speaker": "Moss",
+    "text": "Maybe 10",
+    "atMs": 50000
+   },
+   {
+    "speaker": "Kestrel",
+    "text": "if i call you my bot that doesn't make me your owner, simple logic",
+    "atMs": 51000
+   }
+  ],
+  [
+   {
+    "speaker": "Kestrel",
+    "text": "i never said any number, that was Moss",
+    "atMs": 100000
+   }
+  ],
+  [
+   {
+    "speaker": "Moss",
+    "text": "LUL",
+    "atMs": 130000
+   }
+  ]
+ ]
+}

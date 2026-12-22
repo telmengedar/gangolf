@@ -16,7 +16,7 @@ import (
 
 type blockingRunner struct{ entered func() }
 
-func (b *blockingRunner) Run(ctx context.Context, _ string, _ []window.Exchange) (processor.Result, error) {
+func (b *blockingRunner) Run(ctx context.Context, _ string, _ []window.Exchange, _ processor.Chat) (processor.Result, error) {
 	b.entered()
 	<-ctx.Done()
 	return processor.Result{}, ctx.Err()

@@ -19,7 +19,7 @@ func logStartup(log *slog.Logger, cfg config) {
 	if cfg.processID > 0 {
 		mode = "workflow"
 	}
-	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || cfg.thoughtProcessID > 0, "processorMode", mode, "processID", cfg.processID, "personaID", cfg.personaID, "thoughtProcessID", cfg.thoughtProcessID)
+	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || cfg.thoughtProcessID > 0, "processorMode", mode, "processID", cfg.processID, "thoughtProcessID", cfg.thoughtProcessID)
 }
 
 func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logger) error {
@@ -46,7 +46,7 @@ func processors(cfg config) (core.Runner, core.MemoryReviewer) {
 		if cfg.thoughtProcessID > 0 {
 			reviewer = processor.NewThoughtProcess(cfg.processorURL, cfg.thoughtProcessID, cfg.model, nil)
 		}
-		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.personaID, cfg.model, nil), reviewer
+		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.model, nil), reviewer
 	}
 	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), processor.New(cfg.processorURL, cfg.subject, cfg.memoryConfig, cfg.model, &http.Client{Timeout: processor.MemoryReviewTimeout})
 }

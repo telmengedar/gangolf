@@ -45,7 +45,7 @@ func TestEventRun_ThoughtFailure_PreservesDeliveredChatWithoutRetry(t *testing.T
 		}
 	}))
 	defer server.Close()
-	f := newLiveRig(t, processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()), processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()))
+	f := newLiveRig(t, processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()), processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()))
 	f.push(t, "message.created", liveRow("1", "please stop that joke"))
 	select {
 	case <-thoughtSeen:

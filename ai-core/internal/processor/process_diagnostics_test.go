@@ -97,7 +97,7 @@ func TestRun_FailureMetadataRejectsUntrustedStageWithoutChangingFailure(t *testi
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(tc.status); w.Write(encoded) }))
 			defer server.Close()
-			result, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "PRIVATE-INPUT", nil)
+			result, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "PRIVATE-INPUT", nil, processor.Chat{})
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || calls != 1 || result != (processor.Result{}) || failure.Status != tc.status || failure.Code != "invalid_transition" {
 				t.Fatalf("scenario/failure changed: calls=%d result=%+v error=%v", calls, result, err)
@@ -142,7 +142,7 @@ func TestRun_FailureMetadataKeepsOnlyValidatedIdentity(t *testing.T) {
 			encoded, _ := json.Marshal(body)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(422); w.Write(encoded) }))
 			defer server.Close()
-			_, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil)
+			_, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil, processor.Chat{})
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || failure.Code != "invalid_transition" {
 				t.Fatal("typed failure lost")
@@ -171,7 +171,7 @@ func TestRun_OnlyLastConsistentTransitionFailureIdentifiesStage(t *testing.T) {
 				io.Copy(w, strings.NewReader(string(encoded)))
 			}))
 			defer server.Close()
-			_, err := processor.NewProcess(server.URL, 81, 92, processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil)
+			_, err := processor.NewProcess(server.URL, 81, processor.DefaultModel, server.Client()).Run(context.Background(), "query", nil, processor.Chat{})
 			var failure *processor.ProcessError
 			if !errors.As(err, &failure) || failure.Code != code || calls != 1 {
 				t.Fatal("failure or single request changed")
