@@ -3,30 +3,41 @@ package workflows_test
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
 const (
 	recallCandidate = "chat-recall-candidate.json"
 	memoryCandidate = "chat-memory-candidate.json"
-	recallSearch    = "900661600002"
+	recallRead      = "900661600002"
 )
 
-func TestChatRecall_ReadsOnlyOwnChannelAnchor(t *testing.T) {
-	step := attempt1Step(t, readNativeCandidate(t, recallCandidate), recallSearch)
-	clean := memorizeTarget(t, readNativeCandidate(t, thoughtCleanCandidate))
-	want := map[string]any{"type": []any{"thought"}, "rootNodeId": clean["root"], "linkedto": []any{clean["anchor"]}}
-	if got := step["input"].(map[string]any)["filter"]; !reflect.DeepEqual(got, want) {
-		t.Fatalf("filter = %v, want %v", got, want)
+func TestChatRecall_SheetIsAPlaceholderOutsideTheCandidate(t *testing.T) {
+	b := readNativeCandidate(t, recallCandidate)
+	step := attempt1Step(t, b, recallRead)
+	if want := (map[string]any{"id": float64(900661600006)}); !reflect.DeepEqual(step["input"], want) {
+		t.Fatalf("input = %v, want %v", step["input"], want)
+	}
+	if _, owned := b.Members["900661600006"]; owned {
+		t.Fatal("placeholder is a member")
 	}
 }
 
-func TestChatRecall_FailedSearchIsNotEmpty(t *testing.T) {
+func TestChatRecall_TakesTheChannelAndReturnsContentOrReadFailed(t *testing.T) {
 	b := readNativeCandidate(t, recallCandidate)
-	next := attempt1Next(t, b, recallSearch, map[string]any{"ok": false})
-	got := attempt1Step(t, b, strconv.FormatInt(next, 10))["output"]
-	if want := (map[string]any{"thoughts": map[string]any{"error": "search_failed"}}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("failed search returns %v, want %v", got, want)
+	for ok, want := range map[bool]map[string]any{
+		true:  {"content": attempt1Binding("observation.value.content", "transport")},
+		false: {"error": "read_failed"},
+	} {
+		next := attempt1Next(t, b, recallRead, map[string]any{"ok": ok})
+		got := attempt1Step(t, b, strconv.FormatInt(next, 10))["output"]
+		if !reflect.DeepEqual(got, map[string]any{"sheet": want}) {
+			t.Fatalf("read ok=%v returns %v, want %v", ok, got, want)
+		}
+	}
+	if inputs := soleRoot(t, b)["inputs"]; !reflect.DeepEqual(inputs, map[string]any{"channel": map[string]any{"type": "string"}}) {
+		t.Fatalf("inputs = %v, want only the channel", inputs)
 	}
 }
 
@@ -82,14 +93,13 @@ func TestMemoryChat_OtherMembersEqualLiveSource(t *testing.T) {
 	}
 }
 
-func TestMemoryChat_PromptsAreTheDesignedTexts(t *testing.T) {
-	b := readNativeCandidate(t, memoryCandidate)
-	for id, want := range map[string]string{
-		"900661700005": "1dda5be6255e2fc19c5e07f08e95809e59fe93cb914eca970953d4fde8477006",
-		"900661700006": "a97e2c04484e251bfc1f055186db9530464779e4128aece679b8e6d8a6077231",
-	} {
-		if got := nativeHash(b.Members[id].Content); got != want {
-			t.Errorf("template %s sha256 = %s", id, got)
-		}
+func TestMemoryChat_PromptsAddOnlyTheKnowledgeToTheLiveOnes(t *testing.T) {
+	memory, live := readNativeCandidate(t, memoryCandidate), readNativeCandidate(t, plainTextCandidate)
+	if memory.Members["900661700005"].Content != live.Members["900551500005"].Content {
+		t.Error("system prompt differs from the live one")
+	}
+	added, ok := strings.CutSuffix(memory.Members["900661700006"].Content, live.Members["900551500006"].Content)
+	if !ok || strings.Count(added, "{{context.memories}}") != 1 {
+		t.Errorf("user prompt adds %q to the live one", added)
 	}
 }

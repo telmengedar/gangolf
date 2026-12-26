@@ -1,7 +1,7 @@
 """Prepare the recall process or the memory chat process offline; never allocate, publish or call a model.
 
-The recall process is prepared once per channel, pinned to that channel's clean thought anchor and to a
-measured minimum similarity. --created-to limits it to older thoughts and is for a private replay copy only.
+The recall process is prepared once per channel and reads that channel's lookup sheet, the node given with
+--sheet. A private replay copy names the sheet built for the replay instead.
 Output is a preparation manifest that still needs native Load and QA.
 """
 
@@ -16,8 +16,8 @@ from prepare_persona_publication import digest, encoded, remap_step, require
 from prepare_qwen4_publication import strict_json
 
 
-RECALL_CANDIDATE_JSON_SHA256 = "87213afdb2bec30226fedf0a9be896105df4ae9550e92bd0a4018e7a833610c4"
-MEMORY_CANDIDATE_JSON_SHA256 = "c87e62d3389788cf1188c8d60c1f9d2146a87fe636303b86b475d3884fd85edc"
+RECALL_CANDIDATE_JSON_SHA256 = "0b8c859028269f752c10a1a4208ec359b489a18b9867a26e3d865ede689ea782"
+MEMORY_CANDIDATE_JSON_SHA256 = "b5591ed5ab1adc457a4ca5ffb5a5103c0461906ee9b31ba281e025e4af7bfe58"
 HIGHEST_LIVE_WORKFLOW_ID = 158927
 LIVE_CHAT_ROOT = 158923
 WORKFLOWS = Path(__file__).resolve().parents[2] / "ai-core/workflows"
@@ -27,28 +27,24 @@ CANDIDATES = {
 }
 
 
-def check_recall_target(channel, anchor, min_similarity):
-    """Require a named channel, an anchor newer than every earlier thought anchor and a usable similarity."""
+def check_recall_target(channel, sheet):
+    """Require a named channel and a sheet newer than every live chat workflow."""
     service, separator, name = channel.partition("/")
     require(bool(service and separator and name), "channel must look like service/channel")
-    require(positive_id(anchor) and anchor > HIGHEST_LIVE_WORKFLOW_ID,
-            f"the clean anchor must be a node ID above {HIGHEST_LIVE_WORKFLOW_ID}")
-    require(0 < min_similarity < 1, "minimum similarity must lie between 0 and 1")
+    require(positive_id(sheet) and sheet > HIGHEST_LIVE_WORKFLOW_ID,
+            f"the lookup sheet must be a node ID above {HIGHEST_LIVE_WORKFLOW_ID}")
 
 
-def pin_filter(content, anchor, min_similarity, created_to):
-    """Narrow the search step to one anchor, a minimum similarity and optionally an age."""
+def pin_sheet(content, sheet):
+    """Point the read step at one sheet."""
     step = json.loads(content)
-    search = step.get("input", {}).get("filter")
-    if search is None:
+    if step["kind"] != "action":
         return content
-    search.update(linkedto=[anchor], minSimilarity=min_similarity)
-    if created_to:
-        search["createdTo"] = created_to
+    step["input"]["id"] = sheet
     return encoded(step)
 
 
-def prepare(kind, candidate, mapping, channel=None, anchor=None, min_similarity=None, created_to=None):
+def prepare(kind, candidate, mapping, channel=None, sheet=None):
     """Remap the owned payloads and pin root members and edges to the allocated identities."""
     checksum = CANDIDATES[kind][1]
     require(digest(encoded(candidate)) == checksum, "candidate changed")
@@ -57,11 +53,10 @@ def prepare(kind, candidate, mapping, channel=None, anchor=None, min_similarity=
     require(all(value > HIGHEST_LIVE_WORKFLOW_ID for value in mapping.values()),
             f"allocated IDs must be above {HIGHEST_LIVE_WORKFLOW_ID}, the highest ID of a live chat workflow")
     if kind == "recall":
-        check_recall_target(channel, anchor, min_similarity)
-        require(anchor not in mapping.values(), "the anchor collides with an allocated ID")
+        check_recall_target(channel, sheet)
+        require(sheet not in mapping.values(), "the lookup sheet collides with an allocated ID")
     else:
-        require(channel is None and anchor is None and min_similarity is None and created_to is None,
-                "the memory chat process takes no recall target")
+        require(channel is None and sheet is None, "the memory chat process takes no recall target")
     root_key, root = next(iter(candidate["roots"].items()))
     members = {}
     for key, original in candidate["members"].items():
@@ -70,7 +65,7 @@ def prepare(kind, candidate, mapping, channel=None, anchor=None, min_similarity=
         if row["type"] == "process-step":
             row["content"] = remap_step(row["content"], mapping)
             if kind == "recall":
-                row["content"] = pin_filter(row["content"], anchor, min_similarity, created_to)
+                row["content"] = pin_sheet(row["content"], sheet)
         row.update(sha256=digest(row["content"]), bytes=len(row["content"].encode()))
         members[int(key)] = row
     links = copy.deepcopy(candidate["links"])
@@ -115,16 +110,14 @@ def main():
     parser.add_argument("--allocation-map", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--channel")
-    parser.add_argument("--anchor", type=int)
-    parser.add_argument("--min-similarity", type=float)
-    parser.add_argument("--created-to")
+    parser.add_argument("--sheet", type=int)
     args = parser.parse_args()
-    if args.process == "recall" and None in (args.channel, args.anchor, args.min_similarity):
-        parser.error("the recall process needs --channel, --anchor and --min-similarity")
+    if args.process == "recall" and None in (args.channel, args.sheet):
+        parser.error("the recall process needs --channel and --sheet")
     candidate = strict_json(CANDIDATES[args.process][0].read_bytes().decode("utf-8"))
     owned = set(candidate["artifact"]["ownedNodeIds"])
     mapping = receipt(args.allocation_map.read_text(encoding="utf-8"), owned)
-    result = prepare(args.process, candidate, mapping, args.channel, args.anchor, args.min_similarity, args.created_to)
+    result = prepare(args.process, candidate, mapping, args.channel, args.sheet)
     write_manifest(args.output, result)
     print(json.dumps({"ownedNodes": len(mapping), "edges": len(result["links"]),
                       "sha256": digest(args.output.read_text(encoding="utf-8")),

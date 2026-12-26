@@ -17,7 +17,7 @@ type ChatLine struct {
 	Pending bool   `json:"pending,omitempty"`
 }
 
-// Chat is what the chat workflow sees of a turn: the transcript, the names to answer, the lines they were rendered from and the recalled memories.
+// Chat is what the chat workflow sees of a turn: the transcript, the names to answer, the lines they were rendered from and what the lookup found.
 type Chat struct {
 	Lines      []ChatLine `json:"lines"`
 	Transcript string     `json:"transcript"`

@@ -1,4 +1,4 @@
-"""Exercise the recall and memory chat preparation: pins, filter, remap and CLI."""
+"""Exercise the recall and memory chat preparation: pins, sheet, remap and CLI."""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ from unittest.mock import patch
 import prepare_chat_recall_publication as tool
 
 CHANNEL = "Twitch/85767945"
-ANCHOR = 940000000
+SHEET = 940000000
 
 
 def load(kind):
@@ -45,33 +45,25 @@ class ChatRecallPreparationTests(unittest.TestCase):
         edges = sorted([edge["sourceId"], edge["targetId"], edge["context"]] for edge in result["links"])
         self.assertEqual(definition["transitionsSha256"], tool.digest(tool.encoded(edges)))
 
-    def test_recall_manifest_searches_the_given_anchor_alone(self):
-        """The filter names one anchor and the minimum, and the channel reaches name and setting."""
+    def test_recall_manifest_reads_the_given_sheet_alone(self):
+        """The read step names one sheet, and the channel reaches name and setting."""
         candidate, mapping = load("recall")
-        result = tool.prepare("recall", candidate, mapping, CHANNEL, ANCHOR, 0.5)
-        filters = [json.loads(row["content"]).get("input", {}).get("filter")
-                   for row in result["memberWrites"] if row["type"] == "process-step"]
-        self.assertEqual([item for item in filters if item],
-                         [{"type": ["thought"], "rootNodeId": 149467, "linkedto": [ANCHOR], "minSimilarity": 0.5}])
+        result = tool.prepare("recall", candidate, mapping, CHANNEL, SHEET)
+        steps = [json.loads(row["content"]) for row in result["memberWrites"] if row["type"] == "process-step"]
+        self.assertEqual([step["input"] for step in steps if "input" in step], [{"id": SHEET}])
+        self.assertNotIn("900661600006", json.dumps(result))
         root = result["rootWritesLast"][0]
         self.assertEqual(result["recallSetting"], f"{CHANNEL}={root['id']}")
         self.assertIn(CHANNEL, root["name"])
         self.assert_pins(result)
 
-    def test_recall_manifest_of_a_replay_copy_limits_the_age(self):
-        """The age limit appears only when asked for."""
-        candidate, mapping = load("recall")
-        result = tool.prepare("recall", candidate, mapping, CHANNEL, ANCHOR, 0.5, "2026-12-01T00:00:00Z")
-        self.assertIn('"createdTo":"2026-12-01T00:00:00Z"', "".join(row["content"] for row in result["memberWrites"]))
-
     def test_recall_target_outside_its_bounds_is_refused(self):
-        """Old anchors, unnamed channels and unusable similarities never reach a manifest."""
+        """Old or allocated sheet IDs and unnamed channels never reach a manifest."""
         candidate, mapping = load("recall")
-        for channel, anchor, minimum in (("85767945", ANCHOR, 0.5), (CHANNEL, 149468, 0.5), (CHANNEL, ANCHOR, 0.0),
-                                         (CHANNEL, ANCHOR, 1.0), (CHANNEL, mapping[min(mapping)], 0.5)):
-            with self.subTest(channel=channel, anchor=anchor, minimum=minimum):
+        for channel, sheet in (("85767945", SHEET), (CHANNEL, 158927), (CHANNEL, mapping[min(mapping)])):
+            with self.subTest(channel=channel, sheet=sheet):
                 with self.assertRaises(ValueError):
-                    tool.prepare("recall", candidate, mapping, channel, anchor, minimum)
+                    tool.prepare("recall", candidate, mapping, channel, sheet)
 
     def test_memory_manifest_keeps_every_body_but_the_compose_references(self):
         """Prompts reach the manifest byte for byte and no recall target is accepted."""
@@ -106,7 +98,7 @@ class ChatRecallPreparationTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     tool.main()
             self.assertFalse(output.exists())
-            target = ["--channel", CHANNEL, "--anchor", str(ANCHOR), "--min-similarity", "0.5"]
+            target = ["--channel", CHANNEL, "--sheet", str(SHEET)]
             with patch("sys.argv", command + target), contextlib.redirect_stdout(io.StringIO()):
                 tool.main()
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["recallSetting"],

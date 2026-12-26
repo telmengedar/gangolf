@@ -45,10 +45,10 @@ func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logg
 
 	messageClient := messages.New(cfg.apiURL, cfg.apiKey, cfg.twitchBotUserID, nil, log)
 	processorClient, reviewers := processors(cfg)
-	recallers, memoryRunner := recall(cfg)
+	sheetReaders, memoryRunner := sheets(cfg)
 	core.New(core.Config{
 		MemoryReviewers: reviewers,
-		Recallers:       recallers,
+		SheetReaders:    sheetReaders,
 		MemoryRunner:    memoryRunner,
 		Routes:          cfg.routes,
 		MinWords:        cfg.minWords,
@@ -72,15 +72,15 @@ func processors(cfg config) (core.Runner, map[window.Key]core.MemoryReviewer) {
 	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), reviewers
 }
 
-func recall(cfg config) (map[window.Key]core.Recaller, core.Runner) {
+func sheets(cfg config) (map[window.Key]core.SheetReader, core.Runner) {
 	if cfg.memoryChatID == 0 {
 		return nil, nil
 	}
-	recallers := make(map[window.Key]core.Recaller)
+	readers := make(map[window.Key]core.SheetReader)
 	for key, id := range cfg.recallProcesses {
-		recallers[key] = processor.NewRecallProcess(cfg.processorURL, id, cfg.model, nil)
+		readers[key] = processor.NewSheetProcess(cfg.processorURL, id, cfg.model, nil)
 	}
-	return recallers, processor.NewProcess(cfg.processorURL, cfg.memoryChatID, cfg.model, nil)
+	return readers, processor.NewProcess(cfg.processorURL, cfg.memoryChatID, cfg.model, nil)
 }
 
 func main() {

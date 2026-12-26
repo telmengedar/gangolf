@@ -37,6 +37,7 @@ type line struct {
 }
 type request struct {
 	BaseURL        string   `json:"baseURL"`
+	Channel        string   `json:"channel,omitempty"`
 	ProcessID      int64    `json:"processId"`
 	RecallID       int64    `json:"recallProcessId,omitempty"`
 	MemoryID       int64    `json:"memoryProcessId,omitempty"`
@@ -68,32 +69,6 @@ type recordingRunner struct {
 	client *processor.ProcessClient
 	sink   *sink
 	calls  *[]call
-}
-
-type recallRecord struct {
-	Turn      int                 `json:"turn"`
-	Query     string              `json:"query"`
-	Thoughts  []processor.Thought `json:"thoughts"`
-	ElapsedMs int64               `json:"elapsedMs"`
-	ErrorCode string              `json:"errorCode,omitempty"`
-}
-
-type recordingRecaller struct {
-	client  *processor.RecallClient
-	sink    *sink
-	recalls []recallRecord
-}
-
-func (r *recordingRecaller) Recall(ctx context.Context, query string) ([]processor.Thought, error) {
-	started := time.Now()
-	thoughts, err := r.client.Recall(ctx, query)
-	record := recallRecord{Turn: int(r.sink.delivered.Load()), Query: query, Thoughts: thoughts, ElapsedMs: time.Since(started).Milliseconds()}
-	var failure *processor.ProcessError
-	if errors.As(err, &failure) {
-		record.ErrorCode = failure.Code
-	}
-	r.recalls = append(r.recalls, record)
-	return thoughts, err
 }
 
 func (r *recordingRunner) Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
@@ -244,7 +219,15 @@ func (r request) targetsProduction() bool {
 }
 
 func (r request) recallBindingInvalid() bool {
-	return r.RecallID < 0 || r.MemoryID < 0 || (r.RecallID > 0) != (r.MemoryID > 0)
+	return r.RecallID < 0 || r.MemoryID < 0 || (r.RecallID > 0) != (r.MemoryID > 0) || r.RecallID > 0 && r.Channel == ""
+}
+
+func (r request) key() (window.Key, bool) {
+	if r.Channel == "" {
+		return window.Key{Service: "private", Channel: "workflow-check"}, true
+	}
+	service, channel, _ := strings.Cut(r.Channel, "/")
+	return window.Key{Service: service, Channel: channel}, service != "" && channel != ""
 }
 
 func execute(input io.Reader, output io.Writer) error {
@@ -262,8 +245,9 @@ func execute(input io.Reader, output io.Writer) error {
 		return fmt.Errorf("invalid trailing harness input")
 	}
 	turns := req.conversation()
+	key, named := req.key()
 	endpoint, err := url.Parse(req.BaseURL)
-	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.recallBindingInvalid() || req.targetsProduction() {
+	if err != nil || !named || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.recallBindingInvalid() || req.targetsProduction() {
 		return fmt.Errorf("invalid harness binding or bound")
 	}
 	for index, turn := range turns {
@@ -300,7 +284,6 @@ func execute(input io.Reader, output io.Writer) error {
 	watchdog := time.AfterFunc(timeout, cancel)
 	defer watchdog.Stop()
 	s := &sink{ctx: ctx, cancel: cancel, clock: clock, watchdog: watchdog, timeout: timeout, frames: make(chan messages.Frame, window.PendingCap+1), posts: []post{}}
-	key := window.Key{Service: "private", Channel: "workflow-check"}
 	nextID := 100
 	makeFrames := func(rows []line) []messages.Frame {
 		frames := make([]messages.Frame, len(rows))
@@ -330,11 +313,9 @@ func execute(input io.Reader, output io.Writer) error {
 	client := &http.Client{Transport: capture, Timeout: processor.RunTimeout}
 	calls := []call{}
 	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, model, client), sink: s, calls: &calls}
-	recaller := &recordingRecaller{sink: s, recalls: []recallRecord{}}
 	cfg := core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}
 	if req.RecallID > 0 {
-		recaller.client = processor.NewRecallProcess(req.BaseURL, req.RecallID, model, client)
-		cfg.Recallers = map[window.Key]core.Recaller{key: recaller}
+		cfg.SheetReaders = map[window.Key]core.SheetReader{key: processor.NewSheetProcess(req.BaseURL, req.RecallID, model, client)}
 		cfg.MemoryRunner = &recordingRunner{client: processor.NewProcess(req.BaseURL, req.MemoryID, model, client), sink: s, calls: &calls}
 	}
 	var logs strings.Builder
@@ -344,11 +325,10 @@ func execute(input io.Reader, output io.Writer) error {
 		Completed        bool              `json:"completed"`
 		LiveProcessIDs   []int64           `json:"liveProcessIds"`
 		Calls            []call            `json:"calls"`
-		Recalls          []recallRecord    `json:"recalls"`
 		Posts            []post            `json:"posts"`
 		Logs             string            `json:"logs"`
 		ProcessResponses []processExchange `json:"processResponses"`
-	}{s.completed, req.LiveProcessIDs, calls, recaller.recalls, s.posts, logs.String(), capture.exchanges})
+	}{s.completed, req.LiveProcessIDs, calls, s.posts, logs.String(), capture.exchanges})
 }
 
 func main() {
