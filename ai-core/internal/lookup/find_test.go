@@ -120,13 +120,22 @@ func TestLookup_ChannelEntryNeedsItsWord(t *testing.T) {
 	assertFound(t, sheet, []processor.ChatLine{{Text: "FNORP", Own: true}, pending("Cem", "hello")}, "FNORP turns the lights green")
 }
 
-func TestLookup_PersonHasMore_MatchingStatementsTakeTheThreePlaces(t *testing.T) {
+func TestLookup_StatementNeedsItsWord(t *testing.T) {
+	sheet := sheetOf(t, "person\t1\tAda", "statement\ts-1\tkeeps carp\tcarp")
+	entries, people := sheet.Find([]processor.ChatLine{pending("Ada", "hello")})
+	if people != 1 || len(entries) != 0 {
+		t.Fatalf("entries = %q for %d people, want none for 1", texts(entries), people)
+	}
+	assertFound(t, sheet, []processor.ChatLine{pending("Ada", "a CARP!")}, "Ada: keeps carp")
+}
+
+func TestLookup_PersonHasMore_AtMostTwoHabitsAndThreeMatchingStatements(t *testing.T) {
 	sheet := sheetOf(t, "person\t1\tAda", "habit\th-1\tH1", "habit\th-2\tH2", "habit\th-3\tH3",
 		"statement\ts-1\tS1\tone", "statement\ts-2\tS2\ttwo", "statement\ts-3\tS3\tthree", "statement\ts-4\tS4\tfour", "statement\ts-5\tS5\tfive")
 	for text, want := range map[string][]string{
-		"hello":              {"Ada: H1", "Ada: H2", "Ada: S1", "Ada: S2", "Ada: S3"},
-		"four":               {"Ada: S4", "Ada: H1", "Ada: H2", "Ada: S1", "Ada: S2"},
-		"five four":          {"Ada: S4", "Ada: S5", "Ada: H1", "Ada: H2", "Ada: S1"},
+		"hello":              {"Ada: H1", "Ada: H2"},
+		"four":               {"Ada: S4", "Ada: H1", "Ada: H2"},
+		"five four":          {"Ada: S4", "Ada: S5", "Ada: H1", "Ada: H2"},
 		"five four two":      {"Ada: S2", "Ada: S4", "Ada: S5", "Ada: H1", "Ada: H2"},
 		"five four two one ": {"Ada: S1", "Ada: S2", "Ada: S4", "Ada: H1", "Ada: H2"},
 	} {
@@ -142,24 +151,24 @@ func TestLookup_SixChannelEntriesMatch_FirstFiveUsed(t *testing.T) {
 	assertFound(t, sheetOf(t, records...), []processor.ChatLine{pending("Cem", "carp")}, "C0", "C1", "C2", "C3", "C4")
 }
 
-func TestLookup_FillGoesFirst(t *testing.T) {
+func TestLookup_OverTheLimit_HabitGoesFirst(t *testing.T) {
 	sentence := func(name string, size int) string { return name + strings.Repeat("x", size-len(name)) }
-	build := func(fill int) *lookup.Sheet {
-		return sheetOf(t, "person\t1\tAda", "habit\th-1\t"+sentence("habit", 295),
-			"statement\ts-1\t"+sentence("fill", fill)+"\tnothing", "statement\ts-2\t"+sentence("match", 295)+"\tcarp",
+	build := func(habit int) *lookup.Sheet {
+		return sheetOf(t, "person\t1\tAda", "habit\th-1\t"+sentence("habit", habit),
+			"statement\ts-2\t"+sentence("match", 295)+"\tcarp",
 			"channel\tc-1\t"+sentence("channel", 299)+"\tcarp")
 	}
 	line := []processor.ChatLine{pending("Ada", "carp")}
 	for name, test := range map[string]struct {
-		fill int
-		keys []string
-		size int
+		habit int
+		keys  []string
+		size  int
 	}{
-		"exactly the limit": {293, []string{"c-1", "s-2", "h-1", "s-1"}, 1200},
-		"one byte over":     {294, []string{"c-1", "s-2", "h-1"}, 901},
+		"exactly the limit": {594, []string{"c-1", "s-2", "h-1"}, 1200},
+		"one byte over":     {595, []string{"c-1", "s-2"}, 600},
 	} {
 		t.Run(name, func(t *testing.T) {
-			entries, _ := build(test.fill).Find(line)
+			entries, _ := build(test.habit).Find(line)
 			keys := []string{}
 			for _, entry := range entries {
 				keys = append(keys, entry.Key)

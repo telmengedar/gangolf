@@ -44,7 +44,7 @@ func texts(entries []lookup.Entry) []string {
 
 func TestSheet_ReadsExample(t *testing.T) {
 	sheet := parse(t, example(t))
-	entries, people := sheet.Find([]processor.ChatLine{{Speaker: "RedFox", Text: "who did that FNORP", Pending: true}})
+	entries, people := sheet.Find([]processor.ChatLine{{Speaker: "RedFox", Text: "FNORP on my vellophone", Pending: true}})
 	want := []lookup.Entry{
 		{Key: "c-879002", Text: "FNORP turns the lights green, says RedFox"},
 		{Key: "s-880450", Text: "RedFox: says she is learning the vellophone"},

@@ -35,7 +35,9 @@ func sheetRequest(base string) request {
 func TestExecute_SheetOfItsChannel_RecordsTheEntriesShown(t *testing.T) {
 	t.Parallel()
 	server := sheetProcessor(t, `{"content":"lookup-sheet\t1\tTwitch\t7\nperson\t1\tAda\nstatement\ts-1\tlikes carp\tcarp\nend\t2\n"}`)
-	out, err := executeRequest(t, sheetRequest(server.URL))
+	req := sheetRequest(server.URL)
+	req.Turns = [][]line{{{Speaker: "Ada", Text: "any carp today"}}}
+	out, err := executeRequest(t, req)
 	if err != nil {
 		t.Fatal(err)
 	}

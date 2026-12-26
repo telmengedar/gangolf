@@ -34,7 +34,7 @@ func (s *Sheet) Find(lines []processor.ChatLine) ([]Entry, int) {
 	for i, line := range lines {
 		texts[i] = fold(line.Text)
 	}
-	var channel, matching, habits, fill []Entry
+	var channel, matching, habits []Entry
 	for _, entry := range s.channel {
 		if len(channel) < maxChannel && entry.onShow(texts) {
 			channel = append(channel, Entry{entry.key, entry.sentence})
@@ -46,19 +46,15 @@ func (s *Sheet) Find(lines []processor.ChatLine) ([]Entry, int) {
 		for _, entry := range who.habits[:min(maxHabits, len(who.habits))] {
 			habits = append(habits, about(entry))
 		}
-		var fitting, others []Entry
+		statements := 0
 		for _, entry := range who.statements {
-			if entry.onShow(texts) {
-				fitting = append(fitting, about(entry))
-			} else {
-				others = append(others, about(entry))
+			if statements < maxStatements && entry.onShow(texts) {
+				matching = append(matching, about(entry))
+				statements++
 			}
 		}
-		fitting = fitting[:min(maxStatements, len(fitting))]
-		matching = append(matching, fitting...)
-		fill = append(fill, others[:min(maxStatements-len(fitting), len(others))]...)
 	}
-	return withinLimit(slices.Concat(channel, matching, habits, fill)), len(people)
+	return withinLimit(slices.Concat(channel, matching, habits)), len(people)
 }
 
 func withinLimit(ranked []Entry) []Entry {
