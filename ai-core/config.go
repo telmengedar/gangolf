@@ -113,7 +113,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		return config{}, err
 	}
 	cfg.thoughtProcesses = thoughtProcesses
-	cfg.recallProcesses, err = parseRecallProcesses(get(recallVariable, ""), channels, thoughtProcesses)
+	cfg.recallProcesses, err = parseRecallProcesses(get(recallVariable, ""), channels)
 	if err != nil {
 		return config{}, err
 	}
@@ -137,6 +137,9 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 	}
 	if len(cfg.thoughtProcesses) > 0 {
 		return config{}, fmt.Errorf("PROCESSOR_THOUGHT_PROCESS_ID requires workflow mode")
+	}
+	if len(cfg.recallProcesses) > 0 {
+		return config{}, fmt.Errorf("%s requires workflow mode", recallVariable)
 	}
 	raw := get("PROCESSOR_MEMORY_CONFIG", "")
 	if raw == "" {
@@ -371,7 +374,7 @@ func parseThoughtProcesses(raw string, channels []window.Key, routes map[window.
 	return processes, nil
 }
 
-func parseRecallProcesses(raw string, channels []window.Key, thoughtProcesses map[window.Key]int64) (map[window.Key]int64, error) {
+func parseRecallProcesses(raw string, channels []window.Key) (map[window.Key]int64, error) {
 	processes := make(map[window.Key]int64)
 	taken := make(map[int64]bool)
 	err := parseChannelEntries(recallVariable, raw, "process id", channels, func(text string, channel window.Key, value string) error {
@@ -381,9 +384,6 @@ func parseRecallProcesses(raw string, channels []window.Key, thoughtProcesses ma
 		}
 		if taken[id] {
 			return entryError(recallVariable, text, "uses the process of another channel")
-		}
-		if _, reviewed := thoughtProcesses[channel]; !reviewed {
-			return entryError(recallVariable, text, "channel has no thought process")
 		}
 		taken[id] = true
 		processes[channel] = id

@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/address"
+	"github.com/telmengedar/gangolf/ai-core/internal/lookup"
 	"github.com/telmengedar/gangolf/ai-core/internal/messages"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
@@ -42,7 +43,7 @@ type Config struct {
 	MinWords        map[window.Key]int
 	BotName         string
 	MemoryReviewers map[window.Key]MemoryReviewer
-	Recallers       map[window.Key]Recaller
+	SheetReaders    map[window.Key]SheetReader
 	MemoryRunner    Runner
 }
 
@@ -62,7 +63,8 @@ type Core struct {
 	violations      map[window.Key][]time.Time
 	memoryReviewers map[window.Key]MemoryReviewer
 	memoryJobs      chan memoryJob
-	recallers       map[window.Key]Recaller
+	sheetReaders    map[window.Key]SheetReader
+	sheets          map[window.Key]*lookup.Sheet
 	memoryRunner    Runner
 }
 
@@ -73,7 +75,8 @@ func New(cfg Config, messages Messages, runner Runner, log *slog.Logger, now fun
 		closing:         make(map[window.Key]bool),
 		violations:      make(map[window.Key][]time.Time),
 		memoryReviewers: cfg.MemoryReviewers,
-		recallers:       cfg.Recallers,
+		sheetReaders:    cfg.SheetReaders,
+		sheets:          make(map[window.Key]*lookup.Sheet),
 		memoryRunner:    cfg.MemoryRunner,
 		routes:          cfg.Routes,
 		minWords:        cfg.MinWords,
@@ -126,7 +129,7 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 	}
 	chat := processor.RenderChat(batch, notice)
 	runner, request := c.runner, chat
-	if memories := c.recall(ctx, key, batch.Lines); len(memories) > 0 {
+	if memories := c.lookUp(ctx, key, chat.Lines); len(memories) > 0 {
 		runner, request.Memories = c.memoryRunner, memories
 	}
 	started := c.now()
