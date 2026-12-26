@@ -32,14 +32,7 @@ type ProcessError struct {
 }
 
 type workflowExchange struct {
-	Input string         `json:"input"`
-	Reply *workflowReply `json:"reply,omitempty"`
-}
-
-type workflowReply struct {
-	Role   string `json:"role"`
-	Author string `json:"author"`
-	Text   string `json:"text"`
+	Input string `json:"input"`
 }
 
 func (e *ProcessError) Error() string {
@@ -75,9 +68,6 @@ func workflowHistory(history []window.Exchange) []workflowExchange {
 	exchanges := make([]workflowExchange, len(history))
 	for i, item := range history {
 		exchanges[i] = workflowExchange{Input: item.Input}
-		if item.Reply != "" && item.Reply != SafeFallback && item.Reply != ConversationalFallback {
-			exchanges[i].Reply = &workflowReply{Role: "assistant", Author: "Gangolf", Text: item.Reply}
-		}
 	}
 	return exchanges
 }

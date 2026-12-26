@@ -173,7 +173,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				if _, err := runner.Run(context.Background(), "Ada: current input", history, processor.RenderChat(window.Batch{Lines: []window.Utterance{{Speaker: "Ada", Text: "current input"}}}, "")); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := reviewer.Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: "current input"}}, history, "ordinary answer"); err != nil {
+				if _, err := reviewer.Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: "current input"}}, history); err != nil {
 					t.Fatal(err)
 				}
 				if len(requests) != 2 {
@@ -191,7 +191,7 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 					}
 					var args map[string]json.RawMessage
 					args = nil
-					if err := json.Unmarshal(requests[1]["arguments"], &args); err != nil || len(args) != 3 || args["latest"] == nil || args["assistantReply"] == nil || string(requests[1]["processId"]) != "82" {
+					if err := json.Unmarshal(requests[1]["arguments"], &args); err != nil || len(args) != 2 || args["latest"] == nil || args["history"] == nil || string(requests[1]["processId"]) != "82" {
 						t.Fatal("thought admissions or binding lost")
 					}
 				} else if string(requests[0]["config"]) != "6" || string(requests[0]["input"]) != `"Ada: current input"` {

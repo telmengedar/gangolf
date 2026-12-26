@@ -11,22 +11,22 @@ import (
 
 // MemoryReviewer privately considers a completed, delivered interaction.
 type MemoryReviewer interface {
-	Review(context.Context, []window.Utterance, []window.Exchange, string) (processor.MemoryResult, error)
+	Review(context.Context, []window.Utterance, []window.Exchange) (processor.MemoryResult, error)
 }
 
 type memoryJob struct {
-	key     window.Key
-	lines   []window.Utterance
-	input   string
-	history []window.Exchange
-	reply   string
+	key        window.Key
+	lines      []window.Utterance
+	input      string
+	history    []window.Exchange
+	replyBytes int
 }
 
 func (c *Core) offerMemory(ctx context.Context, key window.Key, batch window.Batch, reply string) {
 	if c.memoryJobs == nil || ctx.Err() != nil {
 		return
 	}
-	job := memoryJob{key: key, lines: append([]window.Utterance(nil), batch.Lines...), input: batch.Input, history: append([]window.Exchange(nil), batch.History...), reply: reply}
+	job := memoryJob{key: key, lines: append([]window.Utterance(nil), batch.Lines...), input: batch.Input, history: append([]window.Exchange(nil), batch.History...), replyBytes: len(reply)}
 	outcome := "queued"
 	select {
 	case c.memoryJobs <- job:
@@ -34,7 +34,7 @@ func (c *Core) offerMemory(ctx context.Context, key window.Key, batch window.Bat
 		outcome = "busy"
 	}
 	c.log.Info("memory review", "service", key.Service, "channel", key.Channel, "outcome", outcome,
-		"inputBytes", len(job.input), "exchanges", len(job.history), "replyBytes", len(job.reply))
+		"inputBytes", len(job.input), "exchanges", len(job.history), "replyBytes", job.replyBytes)
 }
 
 func (c *Core) reviewMemory(ctx context.Context) {
@@ -48,13 +48,13 @@ func (c *Core) reviewMemory(ctx context.Context) {
 			}
 			started := time.Now()
 			reviewCtx, cancel := context.WithTimeout(ctx, processor.MemoryReviewTimeout)
-			result, err := c.memoryReviewer.Review(reviewCtx, job.lines, job.history, job.reply)
+			result, err := c.memoryReviewer.Review(reviewCtx, job.lines, job.history)
 			cancel()
 			state := result.State
 			if err != nil {
 				state = "unknown"
 			}
-			fields := []any{"service", job.key.Service, "channel", job.key.Channel, "outcome", state, "noteID", result.NoteID, "modelCalls", result.ModelCalls, "inputBytes", len(job.input), "exchanges", len(job.history), "replyBytes", len(job.reply), "tookMs", time.Since(started).Milliseconds()}
+			fields := []any{"service", job.key.Service, "channel", job.key.Channel, "outcome", state, "noteID", result.NoteID, "modelCalls", result.ModelCalls, "inputBytes", len(job.input), "exchanges", len(job.history), "replyBytes", job.replyBytes, "tookMs", time.Since(started).Milliseconds()}
 			if result.Thought != nil {
 				info := result.Thought
 				receiptHash := ""

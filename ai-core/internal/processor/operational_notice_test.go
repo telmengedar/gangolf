@@ -41,11 +41,11 @@ func TestModelHistory_OperationalNoticesOmittedWithoutChangingEvidence(t *testin
 	}))
 	defer server.Close()
 	message := "User deliberately quoted: " + processor.SafeFallback
-	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: message}}, history, "current ordinary delivered answer")
+	result, err := processor.NewThoughtProcess(server.URL, 81, processor.DefaultModel, server.Client()).Review(context.Background(), []window.Utterance{{Speaker: "Ada", Text: message}}, history)
 	if err != nil || result.State != "abstained" {
 		t.Fatalf("actual thought failed: %v", err)
 	}
-	if arguments["assistantReply"] != "current ordinary delivered answer" || arguments["latest"].([]any)[0].(map[string]any)["text"] != message {
+	if len(arguments) != 2 || arguments["latest"].([]any)[0].(map[string]any)["text"] != message {
 		t.Fatal("current thought evidence changed")
 	}
 	if calls != 1 {
@@ -57,9 +57,6 @@ func TestModelHistory_OperationalNoticesOmittedWithoutChangingEvidence(t *testin
 	}
 	for i, item := range history[1:] {
 		want := map[string]any{"input": item.Input}
-		if i == 1 || i == 2 {
-			want["reply"] = map[string]any{"role": "assistant", "author": "Gangolf", "text": item.Reply}
-		}
 		if !reflect.DeepEqual(got[i], want) {
 			t.Fatalf("model history at %d: got=%v want=%v", i, got[i], want)
 		}

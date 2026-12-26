@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
@@ -46,7 +45,7 @@ func NewThoughtProcess(base string, processID int64, model string, client *http.
 }
 
 // Review retains attributed evidence and accepts only a matching native persistence receipt.
-func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, history []window.Exchange, deliveredReply string) (MemoryResult, error) {
+func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, history []window.Exchange) (MemoryResult, error) {
 	metadata := &ThoughtMetadata{ProcessID: c.process.processID, SourceIDs: []string{}, RepairIDs: []int64{}}
 	result := MemoryResult{Thought: metadata}
 	httpStatus := 0
@@ -62,7 +61,7 @@ func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, hi
 		remember()
 		return result, &ProcessError{Code: code, Status: httpStatus}
 	}
-	if c.process.processID <= 0 || len(lines) == 0 || len(lines) > window.PendingCap || !utf8.ValidString(deliveredReply) || strings.TrimSpace(deliveredReply) == "" {
+	if c.process.processID <= 0 || len(lines) == 0 || len(lines) > window.PendingCap {
 		return fail("invalid_thought_input")
 	}
 	latest := make([]struct {
@@ -87,11 +86,11 @@ func (c *ThoughtClient) Review(ctx context.Context, lines []window.Utterance, hi
 	}
 	exchanges := workflowHistory(history)
 	for _, exchange := range exchanges {
-		if !utf8.ValidString(exchange.Input) || exchange.Reply != nil && !utf8.ValidString(exchange.Reply.Text) {
+		if !utf8.ValidString(exchange.Input) {
 			return fail("invalid_thought_input")
 		}
 	}
-	arguments := map[string]any{"latest": latest, "history": exchanges, "assistantReply": deliveredReply}
+	arguments := map[string]any{"latest": latest, "history": exchanges}
 	encoded, err := json.Marshal(arguments)
 	if err != nil || len(encoded) > 8*1024 {
 		return fail("thought_input_bound")
