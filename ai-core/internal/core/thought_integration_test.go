@@ -35,8 +35,8 @@ func TestEventRun_ThoughtFailure_PreservesDeliveredChatWithoutRetry(t *testing.T
 			thoughtCalls.Add(1)
 			var latest []struct{ ID, Speaker, Text string }
 			json.Unmarshal(request.Arguments["latest"], &latest)
-			if len(latest) != 1 || latest[0].ID != "1" || latest[0].Speaker != "Mara" || string(request.Arguments["assistantReply"]) != `"delivered answer"` {
-				t.Error("actual postdelivery thought input lost source/ownreply")
+			if len(latest) != 1 || latest[0].ID != "1" || latest[0].Speaker != "Mara" || len(request.Arguments) != 2 {
+				t.Error("actual postdelivery thought input lost its source or carries the own reply")
 			}
 			io.WriteString(w, `{"process":{"id":82,"name":"thought","hash":"`+strings.Repeat("b", 64)+`"},"status":"failed","error":{"code":"memory_write_incomplete","message":"PRIVATE THOUGHT MUST NOT POST"},"trace":[{"kind":"action","repair":{"nodeId":501}}]}`)
 			thoughtSeen <- struct{}{}
@@ -70,7 +70,7 @@ func TestReview_CancelledThought_DoesNotRetryOrProduceReceipt(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result, err := processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()).Review(ctx, []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil, "delivered")
+	result, err := processor.NewThoughtProcess(server.URL, 82, processor.DefaultModel, server.Client()).Review(ctx, []window.Utterance{{ID: "121", Speaker: "Lena", Text: "reaction"}}, nil)
 	if !errors.Is(err, context.Canceled) || calls.Load() != 0 || result.NoteID != 0 || result.State != "" {
 		t.Fatal("canceled review reached HTTP, retried or produced success")
 	}

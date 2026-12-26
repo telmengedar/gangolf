@@ -43,8 +43,8 @@ func TestMemoryJobFreezesTrustedUtterancesAndHistoryBeforeDispatch(t *testing.T)
 	batch.Lines[0].Text = "changed text after offer"
 	batch.History[0].Input = "changed history after offer"
 	frozen := <-c.memoryJobs
-	if frozen.lines[0].ID != "501" || frozen.reply != "delivered reply" {
-		t.Fatal("trusted source ID or delivered reply was not frozen")
+	if frozen.lines[0].ID != "501" || frozen.replyBytes != 15 {
+		t.Fatal("trusted source ID or delivered reply size was not frozen")
 	}
 	c.memoryJobs <- frozen
 	done := make(chan struct{})
