@@ -42,6 +42,8 @@ type Config struct {
 	MinWords        map[window.Key]int
 	BotName         string
 	MemoryReviewers map[window.Key]MemoryReviewer
+	Recallers       map[window.Key]Recaller
+	MemoryRunner    Runner
 }
 
 // Core receives messages, maintains windows and runs one turn at a time.
@@ -60,6 +62,8 @@ type Core struct {
 	violations      map[window.Key][]time.Time
 	memoryReviewers map[window.Key]MemoryReviewer
 	memoryJobs      chan memoryJob
+	recallers       map[window.Key]Recaller
+	memoryRunner    Runner
 }
 
 // New returns a core wired to its two collaborators; now supplies the clock.
@@ -69,6 +73,8 @@ func New(cfg Config, messages Messages, runner Runner, log *slog.Logger, now fun
 		closing:         make(map[window.Key]bool),
 		violations:      make(map[window.Key][]time.Time),
 		memoryReviewers: cfg.MemoryReviewers,
+		recallers:       cfg.Recallers,
+		memoryRunner:    cfg.MemoryRunner,
 		routes:          cfg.Routes,
 		minWords:        cfg.MinWords,
 		labels:          []string{cfg.BotName, personaName},
@@ -119,11 +125,15 @@ func (c *Core) turn(ctx context.Context, key window.Key) bool {
 		input = appendNotice(input, notice)
 	}
 	chat := processor.RenderChat(batch, notice)
-	started := now
+	runner, request := c.runner, chat
+	if memories := c.recall(ctx, key, batch.Lines); len(memories) > 0 {
+		runner, request.Memories = c.memoryRunner, memories
+	}
+	started := c.now()
 	if ctx.Err() != nil {
 		return true
 	}
-	result, err := c.runner.Run(ctx, input, batch.History, chat)
+	result, err := runner.Run(ctx, input, batch.History, request)
 	if ctx.Err() != nil {
 		return true
 	}

@@ -24,7 +24,7 @@ import (
 
 const maxTurns = 40
 
-var liveLineage = []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055, 157873}
+var liveLineage = []int64{148926, 150080, 150353, 150584, 151111, 152812, 153064, 153229, 153587, 149466, 152800, 153055, 157873, 158923}
 
 var scriptStart = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
@@ -38,6 +38,8 @@ type line struct {
 type request struct {
 	BaseURL        string   `json:"baseURL"`
 	ProcessID      int64    `json:"processId"`
+	RecallID       int64    `json:"recallProcessId,omitempty"`
+	MemoryID       int64    `json:"memoryProcessId,omitempty"`
 	LiveProcessIDs []int64  `json:"liveProcessIds"`
 	History        []line   `json:"history"`
 	Messages       []line   `json:"messages"`
@@ -65,7 +67,33 @@ type post struct {
 type recordingRunner struct {
 	client *processor.ProcessClient
 	sink   *sink
-	calls  []call
+	calls  *[]call
+}
+
+type recallRecord struct {
+	Turn      int                 `json:"turn"`
+	Query     string              `json:"query"`
+	Thoughts  []processor.Thought `json:"thoughts"`
+	ElapsedMs int64               `json:"elapsedMs"`
+	ErrorCode string              `json:"errorCode,omitempty"`
+}
+
+type recordingRecaller struct {
+	client  *processor.RecallClient
+	sink    *sink
+	recalls []recallRecord
+}
+
+func (r *recordingRecaller) Recall(ctx context.Context, query string) ([]processor.Thought, error) {
+	started := time.Now()
+	thoughts, err := r.client.Recall(ctx, query)
+	record := recallRecord{Turn: int(r.sink.delivered.Load()), Query: query, Thoughts: thoughts, ElapsedMs: time.Since(started).Milliseconds()}
+	var failure *processor.ProcessError
+	if errors.As(err, &failure) {
+		record.ErrorCode = failure.Code
+	}
+	r.recalls = append(r.recalls, record)
+	return thoughts, err
 }
 
 func (r *recordingRunner) Run(ctx context.Context, input string, history []window.Exchange, chat processor.Chat) (processor.Result, error) {
@@ -77,7 +105,7 @@ func (r *recordingRunner) Run(ctx context.Context, input string, history []windo
 		record.ErrorCode = failure.Code
 		record.ErrorStatus = failure.Status
 	}
-	r.calls = append(r.calls, record)
+	*r.calls = append(*r.calls, record)
 	return result, err
 }
 
@@ -93,12 +121,12 @@ func (r *recordingRunner) settle(posts []post) {
 		delivered[p.Turn] = p.Text
 	}
 	last := map[int]int{}
-	for i, record := range r.calls {
+	for i, record := range *r.calls {
 		last[record.Turn] = i
 	}
 	for turn, i := range last {
 		text, posted := delivered[turn]
-		r.calls[i].Delivered, r.calls[i].Outcome = text, finalOutcome(posted, text)
+		(*r.calls)[i].Delivered, (*r.calls)[i].Outcome = text, finalOutcome(posted, text)
 	}
 }
 
@@ -210,7 +238,13 @@ func (r request) liveBindingInvalid() bool {
 }
 
 func (r request) targetsProduction() bool {
-	return slices.Contains(r.LiveProcessIDs, r.ProcessID) || slices.Contains(liveLineage, r.ProcessID)
+	return slices.ContainsFunc([]int64{r.ProcessID, r.RecallID, r.MemoryID}, func(id int64) bool {
+		return slices.Contains(r.LiveProcessIDs, id) || slices.Contains(liveLineage, id)
+	})
+}
+
+func (r request) recallBindingInvalid() bool {
+	return r.RecallID < 0 || r.MemoryID < 0 || (r.RecallID > 0) != (r.MemoryID > 0)
 }
 
 func execute(input io.Reader, output io.Writer) error {
@@ -229,7 +263,7 @@ func execute(input io.Reader, output io.Writer) error {
 	}
 	turns := req.conversation()
 	endpoint, err := url.Parse(req.BaseURL)
-	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.targetsProduction() {
+	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || req.ProcessID <= 0 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 180 || len(req.Messages) > 0 && len(req.Turns) > 0 || len(turns) > maxTurns || len(req.History) > window.MaxLines || req.liveBindingInvalid() || req.recallBindingInvalid() || req.targetsProduction() {
 		return fmt.Errorf("invalid harness binding or bound")
 	}
 	for index, turn := range turns {
@@ -293,18 +327,28 @@ func execute(input io.Reader, output io.Writer) error {
 		s.turns = append(s.turns, scripted)
 	}
 	capture := &captureTransport{base: http.DefaultTransport, exchanges: []processExchange{}}
-	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, model, &http.Client{Transport: capture, Timeout: processor.RunTimeout}), sink: s, calls: []call{}}
+	client := &http.Client{Transport: capture, Timeout: processor.RunTimeout}
+	calls := []call{}
+	runner := &recordingRunner{client: processor.NewProcess(req.BaseURL, req.ProcessID, model, client), sink: s, calls: &calls}
+	recaller := &recordingRecaller{sink: s, recalls: []recallRecord{}}
+	cfg := core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}
+	if req.RecallID > 0 {
+		recaller.client = processor.NewRecallProcess(req.BaseURL, req.RecallID, model, client)
+		cfg.Recallers = map[window.Key]core.Recaller{key: recaller}
+		cfg.MemoryRunner = &recordingRunner{client: processor.NewProcess(req.BaseURL, req.MemoryID, model, client), sink: s, calls: &calls}
+	}
 	var logs strings.Builder
-	core.New(core.Config{Routes: map[window.Key][]window.Key{key: {key}}, BotName: "GangolfBot"}, s, runner, slog.New(slog.NewTextHandler(&logs, nil)), clock.Now).Run(ctx)
+	core.New(cfg, s, runner, slog.New(slog.NewTextHandler(&logs, nil)), clock.Now).Run(ctx)
 	runner.settle(s.posts)
 	return json.NewEncoder(output).Encode(struct {
 		Completed        bool              `json:"completed"`
 		LiveProcessIDs   []int64           `json:"liveProcessIds"`
 		Calls            []call            `json:"calls"`
+		Recalls          []recallRecord    `json:"recalls"`
 		Posts            []post            `json:"posts"`
 		Logs             string            `json:"logs"`
 		ProcessResponses []processExchange `json:"processResponses"`
-	}{s.completed, req.LiveProcessIDs, runner.calls, s.posts, logs.String(), capture.exchanges})
+	}{s.completed, req.LiveProcessIDs, calls, recaller.recalls, s.posts, logs.String(), capture.exchanges})
 }
 
 func main() {

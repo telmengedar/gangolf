@@ -49,12 +49,16 @@ func NewProcess(base string, processID int64, model string, client *http.Client)
 	return &ProcessClient{base: strings.TrimRight(base, "/"), processID: processID, model: model, http: client}
 }
 
-// Run hands the rendered chat to the workflow as two plain strings and returns only declared final output.
+// Run hands the rendered chat to the workflow as plain strings and returns only declared final output.
 func (c *ProcessClient) Run(ctx context.Context, _ string, _ []window.Exchange, chat Chat) (Result, error) {
 	if c.processID <= 0 {
 		return Result{}, &ProcessError{Code: "invalid_binding", ProcessID: c.processID}
 	}
-	status, body, err := c.requestProcess(ctx, map[string]any{"transcript": chat.Transcript, "addressees": chat.Addressees})
+	arguments := map[string]any{"transcript": chat.Transcript, "addressees": chat.Addressees}
+	if len(chat.Memories) > 0 {
+		arguments["memories"] = strings.Join(chat.Memories, "\n")
+	}
+	status, body, err := c.requestProcess(ctx, arguments)
 	if err != nil {
 		return Result{}, err
 	}
