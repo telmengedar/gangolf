@@ -38,45 +38,45 @@ type Runner interface {
 
 // Config carries what the core needs to know about its deployment.
 type Config struct {
-	Routes         map[window.Key][]window.Key
-	MinWords       map[window.Key]int
-	BotName        string
-	MemoryReviewer MemoryReviewer
+	Routes          map[window.Key][]window.Key
+	MinWords        map[window.Key]int
+	BotName         string
+	MemoryReviewers map[window.Key]MemoryReviewer
 }
 
 // Core receives messages, maintains windows and runs one turn at a time.
 type Core struct {
-	observations   map[string]messageObservation
-	routes         map[window.Key][]window.Key
-	minWords       map[window.Key]int
-	windows        *window.Windows
-	messages       Messages
-	runner         Runner
-	log            *slog.Logger
-	now            func() time.Time
-	labels         []string
-	unlisted       map[window.Key]bool
-	closing        map[window.Key]bool
-	violations     map[window.Key][]time.Time
-	memoryReviewer MemoryReviewer
-	memoryJobs     chan memoryJob
+	observations    map[string]messageObservation
+	routes          map[window.Key][]window.Key
+	minWords        map[window.Key]int
+	windows         *window.Windows
+	messages        Messages
+	runner          Runner
+	log             *slog.Logger
+	now             func() time.Time
+	labels          []string
+	unlisted        map[window.Key]bool
+	closing         map[window.Key]bool
+	violations      map[window.Key][]time.Time
+	memoryReviewers map[window.Key]MemoryReviewer
+	memoryJobs      chan memoryJob
 }
 
 // New returns a core wired to its two collaborators; now supplies the clock.
 func New(cfg Config, messages Messages, runner Runner, log *slog.Logger, now func() time.Time) *Core {
 	return &Core{
-		unlisted:       make(map[window.Key]bool),
-		closing:        make(map[window.Key]bool),
-		violations:     make(map[window.Key][]time.Time),
-		memoryReviewer: cfg.MemoryReviewer,
-		routes:         cfg.Routes,
-		minWords:       cfg.MinWords,
-		labels:         []string{cfg.BotName, personaName},
-		windows:        window.New(cfg.BotName),
-		messages:       messages,
-		runner:         runner,
-		log:            log,
-		now:            now,
+		unlisted:        make(map[window.Key]bool),
+		closing:         make(map[window.Key]bool),
+		violations:      make(map[window.Key][]time.Time),
+		memoryReviewers: cfg.MemoryReviewers,
+		routes:          cfg.Routes,
+		minWords:        cfg.MinWords,
+		labels:          []string{cfg.BotName, personaName},
+		windows:         window.New(cfg.BotName),
+		messages:        messages,
+		runner:          runner,
+		log:             log,
+		now:             now,
 	}
 }
 
@@ -84,7 +84,7 @@ func New(cfg Config, messages Messages, runner Runner, log *slog.Logger, now fun
 func (c *Core) Run(ctx context.Context) { c.withMemoryWorker(ctx, func() { c.runEvents(ctx) }) }
 
 func (c *Core) withMemoryWorker(ctx context.Context, run func()) {
-	if c.memoryReviewer != nil {
+	if len(c.memoryReviewers) > 0 {
 		workerCtx, cancel := context.WithCancel(ctx)
 		c.memoryJobs = make(chan memoryJob, 1)
 		done := make(chan struct{})

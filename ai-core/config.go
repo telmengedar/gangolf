@@ -12,6 +12,7 @@ import (
 const (
 	routesVariable   = "GANGOLF_ROUTES"
 	minWordsVariable = "GANGOLF_MIN_WORDS"
+	thoughtVariable  = "PROCESSOR_THOUGHT_PROCESS_ID"
 
 	defaultAPIURL       = "https://gangolf.mamgo.io/api"
 	defaultBotName      = "GangolfBot"
@@ -34,7 +35,7 @@ type config struct {
 	processorConfig  int64
 	memoryConfig     int64
 	processID        int64
-	thoughtProcessID int64
+	thoughtProcesses map[window.Key]int64
 	set              []string
 	defaulted        []string
 }
@@ -103,13 +104,11 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		}
 		cfg.processorConfig = processorConfig
 	}
-	thought := get("PROCESSOR_THOUGHT_PROCESS_ID", "")
-	if thought != "" {
-		cfg.thoughtProcessID, err = strconv.ParseInt(thought, 10, 64)
-		if err != nil || cfg.thoughtProcessID <= 0 || strconv.FormatInt(cfg.thoughtProcessID, 10) != thought {
-			return config{}, fmt.Errorf("PROCESSOR_THOUGHT_PROCESS_ID must be a canonical positive integer")
-		}
+	thoughtProcesses, err := parseThoughtProcesses(get(thoughtVariable, ""), channels, routes)
+	if err != nil {
+		return config{}, err
 	}
+	cfg.thoughtProcesses = thoughtProcesses
 	process := get("PROCESSOR_PROCESS_ID", "")
 	if process != "" {
 		cfg.processID, err = strconv.ParseInt(process, 10, 64)
@@ -119,7 +118,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		cfg.set, cfg.defaulted = set, defaulted
 		return cfg, nil
 	}
-	if cfg.thoughtProcessID > 0 {
+	if len(cfg.thoughtProcesses) > 0 {
 		return config{}, fmt.Errorf("PROCESSOR_THOUGHT_PROCESS_ID requires workflow mode")
 	}
 	raw := get("PROCESSOR_MEMORY_CONFIG", "")
@@ -287,35 +286,72 @@ func (c config) routed() int {
 	return count
 }
 
-func parseMinWords(raw string, channels []window.Key) (map[window.Key]int, error) {
-	minimums := make(map[window.Key]int)
+func parseChannelEntries(variable, raw, form string, channels []window.Key, accept func(text string, channel window.Key, value string) error) error {
 	if raw == "" {
-		return minimums, nil
+		return nil
 	}
-	listed := make(map[window.Key]bool, len(channels))
-	for _, key := range channels {
-		listed[key] = true
-	}
+	given := make(map[window.Key]bool)
 	for _, item := range strings.Split(raw, ",") {
 		text := strings.TrimSpace(item)
 		left, right, found := strings.Cut(text, "=")
 		source, ok := parseKey(left)
 		if !found || !ok {
-			return nil, entryError(minWordsVariable, text, "must look like service/channel=n")
+			return entryError(variable, text, "must look like service/channel="+form)
 		}
-		if !listed[source] {
-			return nil, entryError(minWordsVariable, text, "source is not in GANGOLF_CHANNELS")
+		if !contains(channels, source) {
+			return entryError(variable, text, "source is not in GANGOLF_CHANNELS")
 		}
-		if _, given := minimums[source]; given {
-			return nil, entryError(minWordsVariable, text, "source is listed twice")
+		if given[source] {
+			return entryError(variable, text, "source is listed twice")
 		}
-		minimum, err := strconv.Atoi(strings.TrimSpace(right))
+		given[source] = true
+		if err := accept(text, source, strings.TrimSpace(right)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func parseMinWords(raw string, channels []window.Key) (map[window.Key]int, error) {
+	minimums := make(map[window.Key]int)
+	err := parseChannelEntries(minWordsVariable, raw, "n", channels, func(text string, source window.Key, value string) error {
+		minimum, err := strconv.Atoi(value)
 		if err != nil || minimum < 1 {
-			return nil, entryError(minWordsVariable, text, "needs a whole number of at least 1")
+			return entryError(minWordsVariable, text, "needs a whole number of at least 1")
 		}
 		minimums[source] = minimum
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return minimums, nil
+}
+
+func parseThoughtProcesses(raw string, channels []window.Key, routes map[window.Key][]window.Key) (map[window.Key]int64, error) {
+	processes := make(map[window.Key]int64)
+	taken := make(map[int64]bool)
+	err := parseChannelEntries(thoughtVariable, raw, "process id", channels, func(text string, channel window.Key, value string) error {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || !positiveDecimal(value) {
+			return entryError(thoughtVariable, text, "needs a canonical positive process id")
+		}
+		if taken[id] {
+			return entryError(thoughtVariable, text, "uses the process of another channel")
+		}
+		for source, targets := range routes {
+			if source != channel && contains(targets, channel) {
+				return entryError(thoughtVariable, text, "channel receives lines from another channel")
+			}
+		}
+		taken[id] = true
+		processes[channel] = id
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return processes, nil
 }
 
 func positiveDecimal(value string) bool {

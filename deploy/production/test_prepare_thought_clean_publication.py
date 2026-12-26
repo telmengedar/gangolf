@@ -130,6 +130,16 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
         self.assertEqual(result["borrowedMembers"], [self.source["members"]["149471"]])
         self.assertEqual(result["externalNodes"], self.candidate["externalNodes"])
 
+    def test_process_anchor_and_setting_name_the_same_channel(self):
+        """The setting to switch on carries the allocated root under the channel both names carry."""
+        result = tool.prepare(self.candidate, self.source, self.mapping)
+        root = result["rootWritesLast"][0]
+        anchor = next(row for row in result["memberWrites"] if row["type"] == "gangolf-thought-anchor")
+        self.assertEqual(result["thoughtSetting"], f"Twitch/85767945={root['id']}")
+        self.assertTrue(root["name"].endswith(" Twitch/85767945"))
+        self.assertEqual(anchor["name"], "thought_clean Twitch/85767945")
+        self.assertIn("channel Twitch/85767945", anchor["content"])
+
     def test_way_back_names_the_live_process_and_the_build_that_can_call_it(self):
         """The live process still declares the own reply, so the earlier ai-core build switches with it."""
         result = tool.prepare(self.candidate, self.source, self.mapping)

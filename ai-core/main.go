@@ -12,6 +12,7 @@ import (
 	"github.com/telmengedar/gangolf/ai-core/internal/core"
 	"github.com/telmengedar/gangolf/ai-core/internal/messages"
 	"github.com/telmengedar/gangolf/ai-core/internal/processor"
+	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
 func logStartup(log *slog.Logger, cfg config) {
@@ -19,7 +20,17 @@ func logStartup(log *slog.Logger, cfg config) {
 	if cfg.processID > 0 {
 		mode = "workflow"
 	}
-	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || cfg.thoughtProcessID > 0, "processorMode", mode, "processID", cfg.processID, "thoughtProcessID", cfg.thoughtProcessID)
+	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || len(cfg.thoughtProcesses) > 0, "processorMode", mode, "processID", cfg.processID, "thoughtChannels", len(cfg.thoughtProcesses))
+	if cfg.processID == 0 {
+		return
+	}
+	for _, key := range cfg.channels {
+		if id, ok := cfg.thoughtProcesses[key]; ok {
+			log.Info("thought review on", "service", key.Service, "channel", key.Channel, "thoughtProcessID", id)
+		} else {
+			log.Info("thought review off", "service", key.Service, "channel", key.Channel)
+		}
+	}
 }
 
 func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logger) error {
@@ -30,25 +41,29 @@ func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logg
 	logStartup(log, cfg)
 
 	messageClient := messages.New(cfg.apiURL, cfg.apiKey, cfg.twitchBotUserID, nil, log)
-	processorClient, reviewer := processors(cfg)
+	processorClient, reviewers := processors(cfg)
 	core.New(core.Config{
-		MemoryReviewer: reviewer,
-		Routes:         cfg.routes,
-		MinWords:       cfg.minWords,
-		BotName:        cfg.botName,
+		MemoryReviewers: reviewers,
+		Routes:          cfg.routes,
+		MinWords:        cfg.minWords,
+		BotName:         cfg.botName,
 	}, messageClient, processorClient, log, time.Now).Run(ctx)
 	return nil
 }
 
-func processors(cfg config) (core.Runner, core.MemoryReviewer) {
+func processors(cfg config) (core.Runner, map[window.Key]core.MemoryReviewer) {
+	reviewers := make(map[window.Key]core.MemoryReviewer)
 	if cfg.processID > 0 {
-		var reviewer core.MemoryReviewer
-		if cfg.thoughtProcessID > 0 {
-			reviewer = processor.NewThoughtProcess(cfg.processorURL, cfg.thoughtProcessID, cfg.model, nil)
+		for key, id := range cfg.thoughtProcesses {
+			reviewers[key] = processor.NewThoughtProcess(cfg.processorURL, id, cfg.model, nil)
 		}
-		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.model, nil), reviewer
+		return processor.NewProcess(cfg.processorURL, cfg.processID, cfg.model, nil), reviewers
 	}
-	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), processor.New(cfg.processorURL, cfg.subject, cfg.memoryConfig, cfg.model, &http.Client{Timeout: processor.MemoryReviewTimeout})
+	memory := processor.New(cfg.processorURL, cfg.subject, cfg.memoryConfig, cfg.model, &http.Client{Timeout: processor.MemoryReviewTimeout})
+	for _, key := range cfg.channels {
+		reviewers[key] = memory
+	}
+	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), reviewers
 }
 
 func main() {

@@ -55,6 +55,9 @@ func TestStartupLogNamesVariablesAndNeverPrintsValues(t *testing.T) {
 	logStartup(slog.New(slog.NewTextHandler(&logs, nil)), cfg)
 
 	out := logs.String()
+	if strings.Contains(out, "thought review") {
+		t.Fatalf("legacy mode reported a thought review: %s", out)
+	}
 	for _, value := range []string{"hunter2", "topsecretvalue", "privatechannel", "Distinctivebot", "internal-host", "424242", "737373", "818181", "example.invalid"} {
 		if strings.Contains(out, value) {
 			t.Fatalf("startup log printed a configured value %q: %s", value, out)
@@ -370,4 +373,19 @@ func writeSent(w http.ResponseWriter, r *http.Request, body []byte) {
 	resource["delivery"] = map[string]string{"state": "sent", "messageId": "twitch-77", "requestKey": r.Header.Get("Idempotency-Key")}
 	w.WriteHeader(201)
 	json.NewEncoder(w).Encode(resource)
+}
+
+func TestLogStartup_ChannelWithoutThoughtProcess_IsNamedOnce(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{"GANGOLF_API_KEY": "test.key", "GANGOLF_TWITCH_BOT_USER_ID": "99", "GANGOLF_CHANNELS": "Twitch/123,Twitch/456", "PROCESSOR_PROCESS_ID": "81", "PROCESSOR_THOUGHT_PROCESS_ID": "Twitch/123=82"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+
+	logStartup(slog.New(slog.NewTextHandler(&logs, nil)), cfg)
+
+	out := logs.String()
+	if strings.Count(out, `msg="thought review off" service=Twitch channel=456`) != 1 || strings.Count(out, "thought review off") != 1 || !strings.Contains(out, `msg="thought review on" service=Twitch channel=123 thoughtProcessID=82`) {
+		t.Fatalf("log=%s", out)
+	}
 }

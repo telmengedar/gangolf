@@ -162,13 +162,14 @@ func TestProcessorModel_AllCallerPayloads(t *testing.T) {
 				}
 				if mode == "workflow" {
 					values["PROCESSOR_PROCESS_ID"] = "81"
-					values["PROCESSOR_THOUGHT_PROCESS_ID"] = "82"
+					values["PROCESSOR_THOUGHT_PROCESS_ID"] = "Twitch/123=82"
 				}
 				cfg, err := loadConfig(env(values))
 				if err != nil {
 					t.Fatal(err)
 				}
-				runner, reviewer := processors(cfg)
+				runner, reviewers := processors(cfg)
+				reviewer := reviewers[window.Key{Service: "Twitch", Channel: "123"}]
 				history := []window.Exchange{{Input: "Ada: previous input", Reply: "previous ordinary reply"}}
 				if _, err := runner.Run(context.Background(), "Ada: current input", history, processor.RenderChat(window.Batch{Lines: []window.Utterance{{Speaker: "Ada", Text: "current input"}}}, "")); err != nil {
 					t.Fatal(err)
