@@ -24,6 +24,8 @@ All configuration is environment variables.
 | `PROCESSOR_SUBJECT` | no | node the processor anchors on, default `1090` |
 | `PROCESSOR_MEMORY_CONFIG` | yes | positive config node ID for the dedicated private memory policy with Processor `note.mode=decision`; no default; missing or blank fails startup |
 | `PROCESSOR_CONFIG` | no | id of the `processor-config` node sent with every run, default `17607` (Gangolf's config) |
+| `PROCESSOR_RECALL_PROCESS_ID` | no | comma-separated `service/channel=process id` entries; before a reply the channel's recall process searches its thoughts for at most 1.5 s; each channel needs a thought process and its own recall process; set together with the next variable |
+| `PROCESSOR_MEMORY_CHAT_PROCESS_ID` | no | chat process used when recall returns thoughts; an empty, slow or failed recall and every retry use the ordinary chat process |
 
 Private memory review runs after a confirmed public post or an accepted IRC submission (whose visibility remains unconfirmed), using frozen speaker statements with generated assistant replies excluded from its evidence. Its response never reaches chat. One worker has one waiting slot; new jobs are dropped when busy, and each review has a 60-second timeout with no retry. Shutdown cancels active review and discards waiting work. A timeout leaves remote persistence unknown. Every valid deployment starts the memory worker. Review shares model capacity with chat; deployment requires a compatible Processor and measured memory quality and latency.
 

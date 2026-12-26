@@ -20,7 +20,7 @@ func logStartup(log *slog.Logger, cfg config) {
 	if cfg.processID > 0 {
 		mode = "workflow"
 	}
-	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || len(cfg.thoughtProcesses) > 0, "processorMode", mode, "processID", cfg.processID, "thoughtChannels", len(cfg.thoughtProcesses))
+	log.Info("starting", "set", cfg.set, "defaulted", cfg.defaulted, "channels", len(cfg.channels), "routed", cfg.routed(), "memoryEnabled", cfg.processID == 0 || len(cfg.thoughtProcesses) > 0, "processorMode", mode, "processID", cfg.processID, "thoughtChannels", len(cfg.thoughtProcesses), "recallChannels", len(cfg.recallProcesses), "memoryChatProcessID", cfg.memoryChatID)
 	if cfg.processID == 0 {
 		return
 	}
@@ -29,6 +29,9 @@ func logStartup(log *slog.Logger, cfg config) {
 			log.Info("thought review on", "service", key.Service, "channel", key.Channel, "thoughtProcessID", id)
 		} else {
 			log.Info("thought review off", "service", key.Service, "channel", key.Channel)
+		}
+		if id, ok := cfg.recallProcesses[key]; ok {
+			log.Info("recall on", "service", key.Service, "channel", key.Channel, "recallProcessID", id)
 		}
 	}
 }
@@ -42,8 +45,11 @@ func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logg
 
 	messageClient := messages.New(cfg.apiURL, cfg.apiKey, cfg.twitchBotUserID, nil, log)
 	processorClient, reviewers := processors(cfg)
+	recallers, memoryRunner := recall(cfg)
 	core.New(core.Config{
 		MemoryReviewers: reviewers,
+		Recallers:       recallers,
+		MemoryRunner:    memoryRunner,
 		Routes:          cfg.routes,
 		MinWords:        cfg.minWords,
 		BotName:         cfg.botName,
@@ -64,6 +70,17 @@ func processors(cfg config) (core.Runner, map[window.Key]core.MemoryReviewer) {
 		reviewers[key] = memory
 	}
 	return processor.New(cfg.processorURL, cfg.subject, cfg.processorConfig, cfg.model, nil), reviewers
+}
+
+func recall(cfg config) (map[window.Key]core.Recaller, core.Runner) {
+	if cfg.memoryChatID == 0 {
+		return nil, nil
+	}
+	recallers := make(map[window.Key]core.Recaller)
+	for key, id := range cfg.recallProcesses {
+		recallers[key] = processor.NewRecallProcess(cfg.processorURL, id, cfg.model, nil)
+	}
+	return recallers, processor.NewProcess(cfg.processorURL, cfg.memoryChatID, cfg.model, nil)
 }
 
 func main() {

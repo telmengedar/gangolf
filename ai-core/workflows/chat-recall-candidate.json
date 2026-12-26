@@ -1,0 +1,123 @@
+{
+  "artifact": {
+    "borrowedMemberIds": [],
+    "designNode": 45798,
+    "expectedLinks": 3,
+    "expectedRootMembers": 4,
+    "nativeValidation": "unverified against a running processor",
+    "ownedNodeIds": [
+      900661600001,
+      900661600002,
+      900661600003,
+      900661600004,
+      900661600005
+    ],
+    "sourceIdsMustNotBeOverwritten": true,
+    "state": "source-only"
+  },
+  "externalNodes": [],
+  "links": [
+    {
+      "context": "{\"kind\":\"process-reference\",\"role\":\"tool\"}",
+      "linkType": "Unidirectional",
+      "sourceId": 900661600005,
+      "targetId": 900661600002
+    },
+    {
+      "context": "{\"kind\":\"process-transition\",\"when\":{\"equals\":true,\"path\":\"ok\"}}",
+      "linkType": "Unidirectional",
+      "sourceId": 900661600002,
+      "targetId": 900661600003
+    },
+    {
+      "context": "{\"default\":true,\"kind\":\"process-transition\"}",
+      "linkType": "Unidirectional",
+      "sourceId": 900661600002,
+      "targetId": 900661600004
+    }
+  ],
+  "members": {
+    "900661600002": {
+      "access": "Read, Write",
+      "bytes": 240,
+      "content": "{\"exports\":{\"observation\":{\"path\":\"\",\"source\":\"result\"}},\"input\":{\"filter\":{\"linkedto\":[900442180017],\"rootNodeId\":149467,\"type\":[\"thought\"]},\"query\":{\"path\":\"query\",\"source\":\"argument\"}},\"key\":\"recall_thoughts\",\"kind\":\"action\",\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900661600002,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf chat recall search",
+      "ownerId": 3,
+      "sha256": "6c6da2cb09b56659414f43ceb638c330b6c302992485c6a8bf1a4a5c8cf5ea1f",
+      "skipEmbedding": true,
+      "type": "process-step",
+      "x": 0,
+      "y": 0
+    },
+    "900661600003": {
+      "access": "Read, Write",
+      "bytes": 131,
+      "content": "{\"key\":\"return_found\",\"kind\":\"return\",\"output\":{\"thoughts\":{\"hits\":{\"path\":\"observation.value\",\"source\":\"transport\"}}},\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900661600003,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf chat recall found",
+      "ownerId": 3,
+      "sha256": "562a6a248a1b0a8669e1418aca8fb927c3950234609f0152af0422fe00fd3ee3",
+      "skipEmbedding": true,
+      "type": "process-step",
+      "x": 0,
+      "y": 0
+    },
+    "900661600004": {
+      "access": "Read, Write",
+      "bytes": 99,
+      "content": "{\"key\":\"return_failed\",\"kind\":\"return\",\"output\":{\"thoughts\":{\"error\":\"search_failed\"}},\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900661600004,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf chat recall failed",
+      "ownerId": 3,
+      "sha256": "4f25ee73e28119a78670b5ce105bb19d653e1105b732fd1da6af0fbc6d780008",
+      "skipEmbedding": true,
+      "type": "process-step",
+      "x": 0,
+      "y": 0
+    },
+    "900661600005": {
+      "access": "Read, Write",
+      "bytes": 340,
+      "content": "{\"builtin\":\"recall\",\"description\":\"Read the channel's clean thoughts.\",\"name\":\"recall\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"filter\":{\"additionalProperties\":true,\"properties\":{},\"required\":[],\"type\":\"object\"},\"query\":{\"additionalProperties\":false,\"type\":\"string\"}},\"required\":[\"query\",\"filter\"],\"type\":\"object\"},\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900661600005,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "recall",
+      "ownerId": 3,
+      "sha256": "d432852cc2960625fed0c57edffd6c9bf4a09f0ce28cecc6d2077fd0bb0b735a",
+      "skipEmbedding": true,
+      "type": "process-tool",
+      "x": 0,
+      "y": 0
+    }
+  },
+  "roots": {
+    "900661600001": {
+      "access": "Read, Write",
+      "bytes": 595,
+      "content": "{\"entry\":900661600002,\"inputs\":{\"query\":{\"type\":\"string\"}},\"members\":[{\"id\":900661600002,\"sha256\":\"6c6da2cb09b56659414f43ceb638c330b6c302992485c6a8bf1a4a5c8cf5ea1f\"},{\"id\":900661600003,\"sha256\":\"562a6a248a1b0a8669e1418aca8fb927c3950234609f0152af0422fe00fd3ee3\"},{\"id\":900661600004,\"sha256\":\"4f25ee73e28119a78670b5ce105bb19d653e1105b732fd1da6af0fbc6d780008\"},{\"id\":900661600005,\"sha256\":\"d432852cc2960625fed0c57edffd6c9bf4a09f0ce28cecc6d2077fd0bb0b735a\"}],\"outputs\":{\"thoughts\":{\"type\":\"object\"}},\"transitionsSha256\":\"30fe5f1f49b03077558ffbeb9612bf14b157a77e58c56f1587775990f42c08a6\",\"version\":2}",
+      "contentType": "application/json; charset=utf-8",
+      "created": "2026-12-21T00:00:00.0000000",
+      "id": 900661600001,
+      "lastUpdate": "2026-12-21T00:00:00.0000000",
+      "name": "Gangolf chat recall",
+      "ownerId": 3,
+      "sha256": "61fcba3ad2090e8d8d652f8d4ee31ff0ae9f35d46876790eab3e6edfda624f46",
+      "skipEmbedding": true,
+      "type": "process",
+      "x": 0,
+      "y": 0
+    }
+  }
+}

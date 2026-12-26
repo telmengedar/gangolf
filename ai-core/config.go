@@ -13,6 +13,8 @@ const (
 	routesVariable   = "GANGOLF_ROUTES"
 	minWordsVariable = "GANGOLF_MIN_WORDS"
 	thoughtVariable  = "PROCESSOR_THOUGHT_PROCESS_ID"
+	recallVariable   = "PROCESSOR_RECALL_PROCESS_ID"
+	chatVariable     = "PROCESSOR_MEMORY_CHAT_PROCESS_ID"
 
 	defaultAPIURL       = "https://gangolf.mamgo.io/api"
 	defaultBotName      = "GangolfBot"
@@ -36,6 +38,8 @@ type config struct {
 	memoryConfig     int64
 	processID        int64
 	thoughtProcesses map[window.Key]int64
+	recallProcesses  map[window.Key]int64
+	memoryChatID     int64
 	set              []string
 	defaulted        []string
 }
@@ -109,6 +113,19 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		return config{}, err
 	}
 	cfg.thoughtProcesses = thoughtProcesses
+	cfg.recallProcesses, err = parseRecallProcesses(get(recallVariable, ""), channels, thoughtProcesses)
+	if err != nil {
+		return config{}, err
+	}
+	if raw := get(chatVariable, ""); raw != "" {
+		cfg.memoryChatID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || !positiveDecimal(raw) {
+			return config{}, fmt.Errorf("%s must be a canonical positive process id", chatVariable)
+		}
+	}
+	if (len(cfg.recallProcesses) > 0) != (cfg.memoryChatID > 0) {
+		return config{}, fmt.Errorf("%s and %s must be set together", recallVariable, chatVariable)
+	}
 	process := get("PROCESSOR_PROCESS_ID", "")
 	if process != "" {
 		cfg.processID, err = strconv.ParseInt(process, 10, 64)
@@ -343,6 +360,30 @@ func parseThoughtProcesses(raw string, channels []window.Key, routes map[window.
 			if source != channel && contains(targets, channel) {
 				return entryError(thoughtVariable, text, "channel receives lines from another channel")
 			}
+		}
+		taken[id] = true
+		processes[channel] = id
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return processes, nil
+}
+
+func parseRecallProcesses(raw string, channels []window.Key, thoughtProcesses map[window.Key]int64) (map[window.Key]int64, error) {
+	processes := make(map[window.Key]int64)
+	taken := make(map[int64]bool)
+	err := parseChannelEntries(recallVariable, raw, "process id", channels, func(text string, channel window.Key, value string) error {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || !positiveDecimal(value) {
+			return entryError(recallVariable, text, "needs a canonical positive process id")
+		}
+		if taken[id] {
+			return entryError(recallVariable, text, "uses the process of another channel")
+		}
+		if _, reviewed := thoughtProcesses[channel]; !reviewed {
+			return entryError(recallVariable, text, "channel has no thought process")
 		}
 		taken[id] = true
 		processes[channel] = id
