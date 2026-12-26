@@ -419,17 +419,17 @@
     },
     "900442180017": {
       "access": "Read, Write",
-      "bytes": 134,
+      "bytes": 195,
       "contentType": "text/markdown; charset=utf-8",
       "id": 900442180017,
-      "name": "thought_clean",
+      "name": "thought_clean Twitch/85767945",
       "ownerId": 3,
-      "sha256": "e51d36155afdccf7a23e07fe8fd133c4be5702d88e35633dbf3368f062839ef5",
+      "sha256": "dc7900f6e9eced94e7704271c4b86d48bd2b38870fdd48c1072ce86f3cd7926f",
       "skipEmbedding": true,
       "type": "gangolf-thought-anchor",
       "x": 0,
       "y": 0,
-      "content": "# thought_clean\n\nA thought is linked here only if it was formed without Gangolf's own words, or was checked against user lines alone.\n"
+      "content": "# thought_clean Twitch/85767945\n\nThe clean anchor of channel Twitch/85767945. A thought is linked here only if it was formed without Gangolf's own words, or was checked against user lines alone.\n"
     }
   },
   "roots": {
@@ -438,14 +438,14 @@
       "bytes": 2043,
       "contentType": "application/json; charset=utf-8",
       "id": 900442180001,
-      "name": "Gangolf grounded thoughts v2 clean evidence",
+      "name": "Gangolf grounded thoughts v2 clean evidence Twitch/85767945",
       "ownerId": 3,
-      "sha256": "6f952ecc8788676d7073503f727348df1dafb7d4ec5d57cf73cbdcbc43c15856",
+      "sha256": "ae8010e64d0b55e53618d3f39dd41cdea69ec6900260dc43bbad02237e625532",
       "skipEmbedding": true,
       "type": "process",
       "x": 0,
       "y": 0,
-      "content": "{\"entry\":900442180002,\"inputs\":{\"history\":{\"type\":\"array\"},\"latest\":{\"type\":\"array\"}},\"members\":[{\"id\":148925,\"sha256\":\"8485a1e02add66c70d814981da4081458216f3621d2e6fb869022194a8e984d9\"},{\"id\":149467,\"sha256\":\"6e6a96f55f719ddc1b2ccf9569abd9460baa859f5bda745bd70f3f7f43bdda1b\"},{\"id\":149471,\"sha256\":\"ec7277609ee5ebc1eeac76b17f3658cf7e3068ab275c1a0ed8a0131565f22cf1\"},{\"id\":900442180002,\"sha256\":\"8f2a3778b06324400eb0c788a606b8974553a020616dd24c42b8f8bdb5e4bba2\"},{\"id\":900442180003,\"sha256\":\"c690c08ce65432146a1fadb4a6f4f7bec32fd5bc2ba0d990098965dc195a8078\"},{\"id\":900442180004,\"sha256\":\"3a48711d1ea4c6e2bad02d5d27b615236057d6893671c7404f81e5b8c9e3164c\"},{\"id\":900442180005,\"sha256\":\"2d3c641950e59c3faae5b6c3d44e8b9c969622803c4fad898cd0116a4ad44766\"},{\"id\":900442180006,\"sha256\":\"e8ee042427b5cc5790c5659ba1ac9842c20f359629970633d7529d86dad4e38d\"},{\"id\":900442180007,\"sha256\":\"6f77dd41bb0d18cd8fe565280a870aed731dcd4129ccb6773123ca3777c1831f\"},{\"id\":900442180008,\"sha256\":\"47adc21ec626493fe46246dccf2f26613b8bc77401810ff7fd38cba8c5b05b89\"},{\"id\":900442180009,\"sha256\":\"682d04c994a519651c926523ee8ab4b10ef19f7488332acb2f8bb489723eafcc\"},{\"id\":900442180010,\"sha256\":\"5a1cc4f761a74ddc208741d7ffca0ed970dc9a519e8c234e0f9f99edb35c2fe0\"},{\"id\":900442180011,\"sha256\":\"d28db89cbd84aa6ed8792a70cbf2b1a8db9aa887ea6183e9655bbbd30fb1df7f\"},{\"id\":900442180012,\"sha256\":\"5d313d9d5780b7a68f351f5dce00114cce741e9a58d134a1419d0112efae98e0\"},{\"id\":900442180013,\"sha256\":\"bd78263e80f9dbe2dbb5cdefa6e91594086450cb97d8f6b373478a582e00d62f\"},{\"id\":900442180014,\"sha256\":\"7baeb1b5492de8ad0585401dc0afede97a97a89e209c8da77349468d54229e10\"},{\"id\":900442180015,\"sha256\":\"ff2d546192e6db308a85aceee16552a2bd82ed7e9c9b2d719cc14f0dd005ee85\"},{\"id\":900442180016,\"sha256\":\"7987c2ce9680721e30732ac00962a1a8a037275c8c4192f91bddf9cb89d91074\"},{\"id\":900442180017,\"sha256\":\"e51d36155afdccf7a23e07fe8fd133c4be5702d88e35633dbf3368f062839ef5\"}],\"outputs\":{\"thought\":{\"type\":\"object\"}},\"transitionsSha256\":\"52732d6591150a3f31b641ad6eb443d1ddc1c4c0331a61b64e32678c588c5b59\",\"version\":2}"
+      "content": "{\"entry\":900442180002,\"inputs\":{\"history\":{\"type\":\"array\"},\"latest\":{\"type\":\"array\"}},\"members\":[{\"id\":148925,\"sha256\":\"8485a1e02add66c70d814981da4081458216f3621d2e6fb869022194a8e984d9\"},{\"id\":149467,\"sha256\":\"6e6a96f55f719ddc1b2ccf9569abd9460baa859f5bda745bd70f3f7f43bdda1b\"},{\"id\":149471,\"sha256\":\"ec7277609ee5ebc1eeac76b17f3658cf7e3068ab275c1a0ed8a0131565f22cf1\"},{\"id\":900442180002,\"sha256\":\"8f2a3778b06324400eb0c788a606b8974553a020616dd24c42b8f8bdb5e4bba2\"},{\"id\":900442180003,\"sha256\":\"c690c08ce65432146a1fadb4a6f4f7bec32fd5bc2ba0d990098965dc195a8078\"},{\"id\":900442180004,\"sha256\":\"3a48711d1ea4c6e2bad02d5d27b615236057d6893671c7404f81e5b8c9e3164c\"},{\"id\":900442180005,\"sha256\":\"2d3c641950e59c3faae5b6c3d44e8b9c969622803c4fad898cd0116a4ad44766\"},{\"id\":900442180006,\"sha256\":\"e8ee042427b5cc5790c5659ba1ac9842c20f359629970633d7529d86dad4e38d\"},{\"id\":900442180007,\"sha256\":\"6f77dd41bb0d18cd8fe565280a870aed731dcd4129ccb6773123ca3777c1831f\"},{\"id\":900442180008,\"sha256\":\"47adc21ec626493fe46246dccf2f26613b8bc77401810ff7fd38cba8c5b05b89\"},{\"id\":900442180009,\"sha256\":\"682d04c994a519651c926523ee8ab4b10ef19f7488332acb2f8bb489723eafcc\"},{\"id\":900442180010,\"sha256\":\"5a1cc4f761a74ddc208741d7ffca0ed970dc9a519e8c234e0f9f99edb35c2fe0\"},{\"id\":900442180011,\"sha256\":\"d28db89cbd84aa6ed8792a70cbf2b1a8db9aa887ea6183e9655bbbd30fb1df7f\"},{\"id\":900442180012,\"sha256\":\"5d313d9d5780b7a68f351f5dce00114cce741e9a58d134a1419d0112efae98e0\"},{\"id\":900442180013,\"sha256\":\"bd78263e80f9dbe2dbb5cdefa6e91594086450cb97d8f6b373478a582e00d62f\"},{\"id\":900442180014,\"sha256\":\"7baeb1b5492de8ad0585401dc0afede97a97a89e209c8da77349468d54229e10\"},{\"id\":900442180015,\"sha256\":\"ff2d546192e6db308a85aceee16552a2bd82ed7e9c9b2d719cc14f0dd005ee85\"},{\"id\":900442180016,\"sha256\":\"7987c2ce9680721e30732ac00962a1a8a037275c8c4192f91bddf9cb89d91074\"},{\"id\":900442180017,\"sha256\":\"dc7900f6e9eced94e7704271c4b86d48bd2b38870fdd48c1072ce86f3cd7926f\"}],\"outputs\":{\"thought\":{\"type\":\"object\"}},\"transitionsSha256\":\"52732d6591150a3f31b641ad6eb443d1ddc1c4c0331a61b64e32678c588c5b59\",\"version\":2}"
     }
   }
 }

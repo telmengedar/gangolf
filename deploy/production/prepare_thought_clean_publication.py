@@ -15,7 +15,8 @@ from prepare_qwen4_publication import strict_json
 
 
 SOURCE_JSON_SHA256 = "03d1ce9e7daee6e9e4c04f0662d4c67b1c4f3fde778be99bf577612b28340c8d"
-CANDIDATE_JSON_SHA256 = "1e97264490dcdd4290385768e0374ad67556f5676ecae858da0dac260cd1f583"
+CANDIDATE_JSON_SHA256 = "fa8acb61546f1322b4670cee11720b2e4d9ef8b21db0c18653e43d53c02693c3"
+CHANNEL = "Twitch/85767945"
 SOURCE_ROOT = 157873
 SOURCE_AI_CORE_REVISION = "39e89f77a8caf08669c23921245e43250f1c102c"
 BORROWED = {149471}
@@ -107,6 +108,7 @@ def prepare(candidate, source, mapping, fake=False):
         "sourcePins": [{key: row[key] for key in ("id", "bytes", "sha256")}
                        for row in list(source["members"].values()) + list(source["roots"].values())
                        + source["externalNodes"]],
+        "thoughtSetting": f"{CHANNEL}={root['id']}",
         "expectedOwnerId": 3,
         "allocationMetadata": {"access": "Read, Write", "skipEmbedding": True},
         "rollbackSelectors": {"thought": SOURCE_ROOT, "aiCoreRevision": SOURCE_AI_CORE_REVISION},

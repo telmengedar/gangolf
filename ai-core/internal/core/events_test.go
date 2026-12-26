@@ -57,7 +57,12 @@ func newLiveRig(t *testing.T, runner core.Runner, reviewer core.MemoryReviewer) 
 	client := messages.New(f.host.URL, "private.test-key", "900", f.host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
-	c := core.New(core.Config{Routes: selfRoutes(window.Key{Service: "Twitch", Channel: "101"}, window.Key{Service: "Twitch", Channel: "202"}), BotName: "GangolfBot", MemoryReviewer: reviewer}, client, runner, slog.New(slog.NewTextHandler(f.logs, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
+	first, second := window.Key{Service: "Twitch", Channel: "101"}, window.Key{Service: "Twitch", Channel: "202"}
+	reviewers := map[window.Key]core.MemoryReviewer{}
+	if reviewer != nil {
+		reviewers[first], reviewers[second] = reviewer, reviewer
+	}
+	c := core.New(core.Config{Routes: selfRoutes(first, second), BotName: "GangolfBot", MemoryReviewers: reviewers}, client, runner, slog.New(slog.NewTextHandler(f.logs, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
 	go func() { defer close(f.done); c.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()

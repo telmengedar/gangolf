@@ -23,7 +23,7 @@ type memoryJob struct {
 }
 
 func (c *Core) offerMemory(ctx context.Context, key window.Key, batch window.Batch, reply string) {
-	if c.memoryJobs == nil || ctx.Err() != nil {
+	if c.memoryReviewers[key] == nil || c.memoryJobs == nil || ctx.Err() != nil {
 		return
 	}
 	job := memoryJob{key: key, lines: append([]window.Utterance(nil), batch.Lines...), input: batch.Input, history: append([]window.Exchange(nil), batch.History...), replyBytes: len(reply)}
@@ -48,7 +48,7 @@ func (c *Core) reviewMemory(ctx context.Context) {
 			}
 			started := time.Now()
 			reviewCtx, cancel := context.WithTimeout(ctx, processor.MemoryReviewTimeout)
-			result, err := c.memoryReviewer.Review(reviewCtx, job.lines, job.history)
+			result, err := c.memoryReviewers[job.key].Review(reviewCtx, job.lines, job.history)
 			cancel()
 			state := result.State
 			if err != nil {

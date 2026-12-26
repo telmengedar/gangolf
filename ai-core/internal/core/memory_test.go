@@ -67,7 +67,7 @@ func receiveReview(t *testing.T, calls <-chan reviewCall) reviewCall {
 func TestMemoryReviewUsesTrustedInputHistoryAfterFinalSanitizedRetry(t *testing.T) {
 	r := newRig(t)
 	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
 	r.messages.add(channel, "Mara", "earlier input", start.Add(-time.Minute))
 	r.messages.add(channel, "GangolfBot", "old answer", start.Add(-time.Minute+time.Second))
 	r.runner.results = []processor.Result{{Reply: "old answer"}, {Reply: " !! Gangolf: final accepted answer "}}
@@ -113,7 +113,7 @@ func TestRun_IRCSubmitted_ReviewsTrustedInputWithoutConfirmingDelivery(t *testin
 	r.messages.add(channel, "GangolfBot", "old answer", start.Add(-time.Minute+time.Second))
 	r.runner.results = []processor.Result{{Reply: "old answer"}, {Reply: " !! Gangolf: final accepted answer "}}
 	logs := &memoryLog{}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var got reviewCall
@@ -179,7 +179,7 @@ func TestUndeliveredTurnsNeverQueueMemoryReview(t *testing.T) {
 				input = "hello Gangolf"
 			}
 			logs := &memoryLog{}
-			c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MinWords: map[window.Key]int{channel: tc.minimum}, MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+			c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MinWords: map[window.Key]int{channel: tc.minimum}, MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			r.messages.onList = func(n int) {
@@ -215,7 +215,7 @@ func TestBlockedMemoryReviewPreservesPollingAndBoundsQueueAndShutdown(t *testing
 		return processor.MemoryResult{}, ctx.Err()
 	}}
 	logs := &memoryLog{}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var first reviewCall
@@ -257,7 +257,7 @@ func TestMemoryReviewFailureIsNotRetriedOrLoggedAsRawText(t *testing.T) {
 		return processor.MemoryResult{}, errors.New("private raw response and secret")
 	}}
 	logs := &memoryLog{}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.messages.onList = func(n int) {
@@ -289,7 +289,7 @@ func TestMemoryReviewLogsTheTerminalStepOfAThoughtRun(t *testing.T) {
 		return processor.MemoryResult{State: "abstained", ModelCalls: 2, Thought: &processor.ThoughtMetadata{TerminalStep: "return_screened"}}, nil
 	}}
 	logs := &memoryLog{}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.messages.onList = func(n int) {
@@ -321,7 +321,7 @@ func TestQueuedReviewFreezesHistoryBeforeTheWorkerCanDispatchIt(t *testing.T) {
 			return processor.MemoryResult{}, ctx.Err()
 		}
 	}}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var second reviewCall
@@ -367,7 +367,7 @@ func TestCancellationAfterPublicPostPreventsReviewDispatch(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			r.messages.onPost = cancel
-			c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
+			c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
 			r.messages.onList = func(n int) {
 				switch n {
 				case 2:
@@ -392,7 +392,7 @@ func TestCancellationAfterPublicPostPreventsReviewDispatch(t *testing.T) {
 func TestMultiSpeakerMemoryReviewKeepsOneJobAndDecision(t *testing.T) {
 	r := newRig(t)
 	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
-	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewer: reviewer}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var call reviewCall
@@ -417,5 +417,66 @@ func TestMultiSpeakerMemoryReviewKeepsOneJobAndDecision(t *testing.T) {
 	case extra := <-reviewer.calls:
 		t.Fatalf("extra review=%+v", extra)
 	default:
+	}
+}
+
+func TestReview_ChannelWithoutProcess_StoresNothing(t *testing.T) {
+	r := newRig(t)
+	reviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
+	r.messages.add(channel, "Mara", "earlier input", start.Add(-time.Minute))
+	r.runner.results = []processor.Result{{Reply: "old answer"}, {Reply: "final accepted answer"}}
+	logs := &memoryLog{}
+	other := window.Key{Service: "twitch", Channel: "other"}
+	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{other: reviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(logs, nil)), func() time.Time { return r.clock })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.messages.onList = func(n int) {
+		switch n {
+		case 2:
+			r.messages.add(channel, "Mara", "new input", r.clock)
+		case 3:
+			r.advance(3 * time.Second)
+		case 4:
+			cancel()
+		}
+	}
+	finishes(t, "core did not stop", func() { c.RunFixture(ctx) })
+	if len(r.messages.posts) != 1 {
+		t.Fatalf("delivered turn missing: posts=%+v", r.messages.posts)
+	}
+	if len(reviewer.calls) != 0 || strings.Contains(logs.String(), "memory review") {
+		t.Fatalf("another channel's reviewer was offered the turn: %s", logs.String())
+	}
+}
+
+func TestReview_TwoChannels_EachReachesOnlyItsOwnReviewer(t *testing.T) {
+	other := window.Key{Service: "twitch", Channel: "other"}
+	r := newRig(t)
+	streamReviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
+	otherReviewer := &fakeReviewer{calls: make(chan reviewCall, 4)}
+	c := core.New(core.Config{Routes: selfRoutes(channel, other), BotName: "GangolfBot", MemoryReviewers: map[window.Key]core.MemoryReviewer{channel: streamReviewer, other: otherReviewer}}, r.messages, r.runner, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return r.clock })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var fromStream, fromOther reviewCall
+	r.messages.onList = func(n int) {
+		switch n {
+		case 2:
+			r.messages.add(channel, "Mara", "stream line", r.clock)
+		case 3, 5:
+			r.advance(3 * time.Second)
+		case 4:
+			fromStream = receiveReview(t, streamReviewer.calls)
+			r.messages.add(other, "Ren", "other line", r.clock)
+		case 6:
+			fromOther = receiveReview(t, otherReviewer.calls)
+			cancel()
+		}
+	}
+	finishes(t, "core did not stop", func() { c.RunFixture(ctx) })
+	if fromStream.input != "Mara: stream line" || fromOther.input != "Ren: other line" {
+		t.Fatalf("stream=%q other=%q", fromStream.input, fromOther.input)
+	}
+	if len(streamReviewer.calls) != 0 || len(otherReviewer.calls) != 0 {
+		t.Fatal("a reviewer was asked about a turn of another channel")
 	}
 }
