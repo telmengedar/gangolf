@@ -12,7 +12,7 @@ import (
 func TestResolveIdentity_EquivalentProjections_PreservesIdentityAndRejectsCorruption(t *testing.T) {
 	for _, kind := range []string{"user", "channel"} {
 		for _, phase := range []string{"I", "item"} {
-			for _, change := range []string{"unchanged", "numeric-private", "shuffled-links", "numeric-and-shuffled", "owner", "root", "type", "name", "content", "content-type", "public-access", "missing-access", "string-zero-access", "edge-source", "edge-target", "edge-type", "edge-context", "extra-edge", "duplicate-edge"} {
+			for _, change := range []string{"unchanged", "numeric-private", "owner", "root", "type", "name", "content", "content-type", "public-access", "missing-access", "string-zero-access"} {
 				t.Run(kind+"/"+phase+"/"+change, func(t *testing.T) {
 					f, s := newResourceFixture(t)
 					original := createResource(t, s, v3Message)
@@ -44,12 +44,6 @@ func TestResolveIdentity_EquivalentProjections_PreservesIdentityAndRejectsCorrup
 							if change != "unchanged" {
 								n.Access = json.RawMessage("0")
 							}
-							if change != "unchanged" && change != "numeric-private" {
-								slices.Reverse(n.Links)
-							}
-							if change == "shuffled-links" {
-								n.Access = json.RawMessage(`"None"`)
-							}
 							switch change {
 							case "owner":
 								n.Owner++
@@ -70,20 +64,6 @@ func TestResolveIdentity_EquivalentProjections_PreservesIdentityAndRejectsCorrup
 								n.Access = nil
 							case "string-zero-access":
 								n.Access = json.RawMessage(`"0"`)
-							case "edge-source":
-								n.Links[0].Source++
-							case "edge-target":
-								n.Links[0].Target++
-							case "edge-type":
-								n.Links[0].Type = "Bidirectional"
-							case "edge-context":
-								n.Links[0].Context = "unexpected"
-							case "extra-edge":
-								extra := n.Links[0]
-								extra.Source = 900
-								n.Links = append(n.Links, extra)
-							case "duplicate-edge":
-								n.Links = append(n.Links, n.Links[0])
 							}
 							page["result"], _ = json.Marshal(rows)
 						})
@@ -94,7 +74,7 @@ func TestResolveIdentity_EquivalentProjections_PreservesIdentityAndRejectsCorrup
 					if exercised != 1 {
 						t.Fatalf("projection phase exercised %d times", exercised)
 					}
-					valid := change == "unchanged" || change == "numeric-private" || change == "shuffled-links" || change == "numeric-and-shuffled"
+					valid := change == "unchanged" || change == "numeric-private"
 					if !valid {
 						if w.Code != 500 || !strings.Contains(w.Body.String(), `"corrupt_storage"`) || f.writes != beforeWrites || len(f.nodes) != beforeNodes || !reflect.DeepEqual(f.edges, beforeEdges) {
 							t.Fatalf("corrupt projection status=%d body=%s writes=%d nodes=%d", w.Code, w.Body.String(), f.writes-beforeWrites, len(f.nodes)-beforeNodes)

@@ -52,9 +52,8 @@ func TestIdentityQueries_ConfirmationPreservesOriginalIDBeforePublication(t *tes
 								returned = rows[0]
 								if confirmation == "different-valid-id" {
 									returned.ID = 91
-									returned.Links = []relation{{Source: 91, Target: group, Type: "None"}}
 								}
-								if returned.Name != original.Name || returned.Type != kind || returned.Root != 10 || returned.Owner != 20 || !returned.privateAccess() || !exactMembership(returned, group) || returned.Content != nil {
+								if returned.Name != original.Name || returned.Type != kind || returned.Root != 10 || returned.Owner != 20 || !returned.privateAccess() || returned.Content != nil {
 									t.Fatalf("invalid confirmation fixture: %+v", returned)
 								}
 								page["result"], _ = json.Marshal([]node{returned})

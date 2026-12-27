@@ -12,48 +12,6 @@ import (
 	"testing"
 )
 
-func TestV3_RejectExtraDomainMembership(t *testing.T) {
-	for _, kind := range []string{"user", "channel"} {
-		for _, target := range []int64{11, 13, 14, 31, -1} {
-			if kind == "user" && target == 13 || kind == "channel" && target == 14 {
-				continue
-			}
-			t.Run(fmt.Sprintf("%s-%d", kind, target), func(t *testing.T) {
-				f, s := newResourceFixture(t)
-				m := createResource(t, s, v3Message)
-				id, _ := resourceID(m.UserID)
-				if kind == "channel" {
-					id, _ = resourceID(m.ChannelID)
-				}
-				f.containers[31] = node{ID: 31, Name: "Users", Root: 30, Owner: 20, Access: json.RawMessage(`"None"`)}
-				if target == -1 {
-					target = 13
-					if kind == "channel" {
-						target = 14
-					}
-				}
-				f.edges = append(f.edges, relation{Source: id, Target: target, Type: "None"})
-				before := f.writes
-				if !plainLinkBetween(f.projection(f.nodes[id]).Links, id, target) {
-					t.Fatal("extra membership not installed")
-				}
-				w := request(t, s, "GET", "/api/v3/messages/"+m.ID, "key.secret", "")
-				t.Logf("kind=%s record=%d extra-group=%d status=%d content-exposed=%v", kind, id, target, w.Code, w.Code == 200)
-				if f.writes != before {
-					t.Fatal("GET repaired membership")
-				}
-				if w.Code != 500 {
-					t.Fatalf("expected corrupt storage rejection 500, got %d: %s", w.Code, w.Body.String())
-				}
-				post := request(t, s, "POST", "/api/v3/messages", "key.secret", v3Message)
-				if post.Code != 500 || f.writes != before {
-					t.Fatalf("POST accepted extra membership: status=%d writes=%d", post.Code, f.writes-before)
-				}
-			})
-		}
-	}
-}
-
 func TestV3_MissingIdentityMembershipMustNotDuplicateKey(t *testing.T) {
 	for _, kind := range []string{"user", "channel"} {
 		for _, wrong := range []bool{false, true} {

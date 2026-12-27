@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,7 +183,8 @@ func (f *resourceFixture) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			f.queries = append(f.queries, q)
 		}
-		if q.Get("type") != batchType && (!strings.Contains(q.Get("fields"), "ownerId") || !strings.Contains(q.Get("fields"), "linkDetails")) {
+		fields := strings.Split(q.Get("fields"), ",")
+		if q.Get("type") != batchType && q.Get("fields") != "id,linkDetails" && !slices.Contains(fields, "ownerId") {
 			w.WriteHeader(400)
 			return
 		}
@@ -229,7 +232,11 @@ func (f *resourceFixture) serve(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			rows = append(rows, f.projection(n))
+			row := f.projection(n)
+			if !slices.Contains(fields, "linkDetails") {
+				row.Links = nil
+			}
+			rows = append(rows, row)
 		}
 		sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 		offset, _ := strconv.Atoi(q.Get("continue"))
@@ -323,4 +330,41 @@ func patchResource(t *testing.T, s *server, id, body string) *httptest.ResponseR
 
 func replyBody(parent string) string {
 	return strings.TrimSuffix(v3Message, "}") + `,"replyTo":"` + parent + `"}`
+}
+
+type readMeter struct {
+	requests map[string]int
+	reads    int
+	bytes    int
+}
+
+func meterGraphReads(s *server) *readMeter {
+	meter := &readMeter{requests: make(map[string]int)}
+	next := s.graph.http.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	s.graph.http.Transport = groupTypeTransport(func(r *http.Request) (*http.Response, error) {
+		response, err := next.RoundTrip(r)
+		if err != nil || r.Method != http.MethodGet {
+			return response, err
+		}
+		data, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		meter.requests[r.URL.String()]++
+		meter.reads++
+		meter.bytes += len(data)
+		response.Body = io.NopCloser(bytes.NewReader(data))
+		return response, nil
+	})
+	return meter
+}
+
+func (m *readMeter) take() (int, int) {
+	reads, size := m.reads, m.bytes
+	m.requests, m.reads, m.bytes = make(map[string]int), 0, 0
+	return reads, size
 }
