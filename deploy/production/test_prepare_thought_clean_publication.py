@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import prepare_thought_clean_publication as tool
 import prepare_thought_gate_publication as gate
+from prepare_persona_publication import digest, encoded
 
 
 PROMPT_SHA256 = {
@@ -37,8 +38,8 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
         live = gate.prepare(earlier, json.loads(gate.DEFAULT_SOURCE.read_text()),
                             dict(zip(sorted(earlier["artifact"]["ownedNodeIds"]), ids)))
         manifest = json.dumps(live, ensure_ascii=False, indent=2) + "\n"
-        self.assertEqual(tool.digest(manifest), self.source["artifact"]["publicationManifestSha256"])
-        self.assertTrue(tool.digest(manifest).startswith("46781bfc"))
+        self.assertEqual(digest(manifest), self.source["artifact"]["publicationManifestSha256"])
+        self.assertTrue(digest(manifest).startswith("46781bfc"))
         self.assertEqual(self.source["roots"], {str(tool.SOURCE_ROOT): live["rootWritesLast"][0]})
         self.assertEqual(self.source["links"], live["links"])
         self.assertEqual(self.source["members"],
@@ -46,7 +47,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
 
     def test_manifest_pins_members_references_and_edges_to_allocated_ids(self):
         """Every hash, the edge digest and both anchor references follow the allocation."""
-        result = tool.prepare(self.candidate, self.source, self.mapping, True)
+        result = tool.PUBLICATION.prepare(self.candidate, self.source, self.mapping, True)
         self.assertEqual(result["state"], "offline-fake-ids")
         rows = {row["id"]: row for row in result["memberWrites"] + result["borrowedMembers"] + result["externalNodes"]}
         root = result["rootWritesLast"][0]
@@ -56,9 +57,9 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
         for item in definition["members"]:
             self.assertEqual(item["sha256"], rows[item["id"]]["sha256"])
         edges = sorted([edge["sourceId"], edge["targetId"], edge["context"]] for edge in result["links"])
-        self.assertEqual(definition["transitionsSha256"], tool.digest(tool.encoded(edges)))
+        self.assertEqual(definition["transitionsSha256"], digest(encoded(edges)))
         for row in result["memberWrites"] + [root]:
-            self.assertEqual(row["sha256"], tool.digest(row["content"]))
+            self.assertEqual(row["sha256"], digest(row["content"]))
             self.assertEqual(row["bytes"], len(row["content"].encode()))
         written = {row["id"] for row in result["memberWrites"]} | {root["id"]}
         self.assertEqual(written, set(self.mapping.values()))
@@ -88,7 +89,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
             original = live[str(back[row["id"]])]
             self.assertEqual(row["type"], original["type"])
             if row["type"] == "process-prompt-template":
-                prompts[row["name"]] = tool.digest(row["content"])
+                prompts[row["name"]] = digest(row["content"])
             elif row["type"] == "process-step-code":
                 self.assertEqual(row["content"], original["content"])
             elif row["type"] == "process-tool":
@@ -116,7 +117,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
 
     def test_manifest_pins_the_whole_live_process_and_names_its_gates(self):
         """The way back is pinned row by row: live root, every member and every external node."""
-        result = tool.prepare(self.candidate, self.source, self.mapping)
+        result = tool.PUBLICATION.prepare(self.candidate, self.source, self.mapping)
         live = [*self.source["members"].values(), self.source["roots"][str(tool.SOURCE_ROOT)],
                 *self.source["externalNodes"]]
         self.assertEqual(sorted((pin["id"], pin["bytes"], pin["sha256"]) for pin in result["sourcePins"]),
@@ -132,7 +133,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
 
     def test_process_anchor_and_setting_name_the_same_channel(self):
         """The setting to switch on carries the allocated root under the channel both names carry."""
-        result = tool.prepare(self.candidate, self.source, self.mapping)
+        result = tool.PUBLICATION.prepare(self.candidate, self.source, self.mapping)
         root = result["rootWritesLast"][0]
         anchor = next(row for row in result["memberWrites"] if row["type"] == "gangolf-thought-anchor")
         self.assertEqual(result["thoughtSetting"], f"Twitch/85767945={root['id']}")
@@ -142,7 +143,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
 
     def test_way_back_names_the_live_process_and_the_build_that_can_call_it(self):
         """The live process still declares the own reply, so the earlier ai-core build switches with it."""
-        result = tool.prepare(self.candidate, self.source, self.mapping)
+        result = tool.PUBLICATION.prepare(self.candidate, self.source, self.mapping)
         live = json.loads(self.source["roots"][str(tool.SOURCE_ROOT)]["content"])
         self.assertIn("assistantReply", live["inputs"])
         self.assertEqual(result["rollbackSelectors"],
@@ -155,24 +156,24 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
         for value in retained + [True, 0, -1, 2**63, 1.5, "940000001", self.owned[3]]:
             mapping = {**self.mapping, first: value}
             with self.subTest(value=value), self.assertRaises(ValueError):
-                tool.prepare(self.candidate, self.source, mapping)
+                tool.PUBLICATION.prepare(self.candidate, self.source, mapping)
         for mapping in [{key: value for key, value in self.mapping.items() if key != first},
                         {**self.mapping, first + 99: 949999999},
                         {**self.mapping, first: max(self.mapping.values())}]:
             with self.subTest(mapping=mapping), self.assertRaises(ValueError):
-                tool.prepare(self.candidate, self.source, mapping)
+                tool.PUBLICATION.prepare(self.candidate, self.source, mapping)
 
     def test_changed_candidate_or_snapshot_is_refused(self):
         """A rewritten prompt or live member cannot be re-pinned by hash alone."""
         changed = copy.deepcopy(self.candidate)
         row = next(row for row in changed["members"].values() if row["type"] == "process-prompt-template")
         row["content"] += " "
-        row.update(sha256=tool.digest(row["content"]), bytes=len(row["content"].encode()))
+        row.update(sha256=digest(row["content"]), bytes=len(row["content"].encode()))
         source = copy.deepcopy(self.source)
         source["links"][0]["context"] = "drift"
         for index, (candidate, snapshot) in enumerate([(changed, self.source), (self.candidate, source)]):
             with self.subTest(change=index), self.assertRaises(ValueError):
-                tool.prepare(candidate, snapshot, self.mapping)
+                tool.PUBLICATION.prepare(candidate, snapshot, self.mapping)
 
     def test_cli_is_create_only_and_records_the_way_back(self):
         """Receipt and fake modes write once, refuse overwrite and name the live process as rollback."""
@@ -182,7 +183,7 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
             allocation.write_text(json.dumps({str(key): value for key, value in self.mapping.items()}))
             argv = ["prepare", "--allocation-map", str(allocation), "--output", str(output)]
             with patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()):
-                tool.main()
+                tool.PUBLICATION.main()
             raw = output.read_text()
             manifest = json.loads(raw)
             self.assertEqual(manifest["state"], "offline-allocated-ids-unqualified")
@@ -191,11 +192,11 @@ class ThoughtCleanPreparationTests(unittest.TestCase):
             self.assertEqual(manifest["allocationMetadata"], {"access": "Read, Write", "skipEmbedding": True})
             self.assertEqual(manifest["allocationMap"], {str(key): value for key, value in self.mapping.items()})
             with patch("sys.argv", argv), self.assertRaises(FileExistsError):
-                tool.main()
+                tool.PUBLICATION.main()
             self.assertEqual(output.read_text(), raw)
             fake = Path(directory) / "fake.json"
             with patch("sys.argv", ["prepare", "--fake-ids", "--output", str(fake)]), contextlib.redirect_stdout(io.StringIO()):
-                tool.main()
+                tool.PUBLICATION.main()
             self.assertEqual(json.loads(fake.read_text())["state"], "offline-fake-ids")
 
 
