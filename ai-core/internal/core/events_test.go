@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -407,6 +408,52 @@ func TestEventRunHistoryLoadedOnReconnectIsNotLoggedAsKeptDuringTheRun(t *testin
 	}
 	if kept := f.keptLogs(); len(kept) != 0 {
 		t.Fatalf("kept logs = %q, want none for history loaded on a reconnect", kept)
+	}
+}
+func (f *liveRig) readDelayLogs() []string {
+	var read []string
+	for _, line := range strings.Split(f.logs.String(), "\n") {
+		if strings.Contains(line, "read a live line") {
+			read = append(read, line)
+		}
+	}
+	return read
+}
+func TestReadDelayIsLoggedOncePerLiveHumanLine(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.mu.Lock()
+	f.rows = []map[string]any{liveRowAt("101", "700", "1", "loaded history", time.Now())}
+	f.streams[f.current] <- "disconnect"
+	f.mu.Unlock()
+	f.waitFence(t, 2)
+	f.push(t, "message.created", liveRowAt("101", "900", "2", "bot line", time.Now()))
+	f.push(t, "message.created", liveRowAt("101", "700", "3", "human line", time.Now().Add(-90*time.Second)))
+	f.push(t, "message.created", liveRowAt("101", "700", "3", "human line", time.Now().Add(-90*time.Second)))
+	awaitLiveRun(t, calls)
+	f.push(t, "message.created", liveRow("4", "during the run"))
+	f.push(t, "message.created", liveRowAt("202", "700", "5", "other channel during the run", time.Now()))
+	close(release)
+	f.waitFence(t, 3)
+	f.push(t, "message.created", liveRow("6", "after the run"))
+	awaitLiveRun(t, calls)
+	if kept := f.keptLogs(); len(kept) != 1 || !strings.HasSuffix(kept[0], "id=4") {
+		t.Fatalf("kept logs = %q, want the line read in the closing fence", kept)
+	}
+	read := f.readDelayLogs()
+	if len(read) != 2 || !strings.Contains(read[0], " id=3 ") || !strings.Contains(read[1], " id=6 ") {
+		t.Fatalf("read logs = %q, want one entry each for the two live human lines", read)
+	}
+	for i, least := range []int{90000, 0} {
+		_, value, _ := strings.Cut(read[i], "delayMs=")
+		delay, err := strconv.Atoi(value)
+		if err != nil || delay < least || delay > least+5000 {
+			t.Fatalf("read log = %q, want a delay of about %d ms", read[i], least)
+		}
+		if !strings.Contains(read[i], "service=Twitch channel=101") || strings.Contains(read[i], "Mara") || strings.Contains(read[i], "human line") || strings.Contains(read[i], "after the run") {
+			t.Fatalf("read log = %q, want service, channel, id and delay only", read[i])
+		}
 	}
 }
 func TestEventRunEachTurnClosesOnlyItsOwnFence(t *testing.T) {

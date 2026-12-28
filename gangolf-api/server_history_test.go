@@ -471,23 +471,29 @@ func TestV3HistoryMetadataMemoIsAttemptLocal(t *testing.T) {
 		for range 4 {
 			createResource(t, s, v3Message)
 		}
-		var scanUsers, liveConfigs atomic.Int64
+		scanUsers, scans, loads := 0, make(map[*graphReadMemo]bool), make(map[*graphReadMemo]bool)
 		original := s.graph.http
 		s.graph.http = &http.Client{Transport: videoTestTransport{base: original.Transport, before: func(r *http.Request) error {
 			memo, _ := r.Context().Value(graphReadMemoKey).(*graphReadMemo)
 			if memo != nil && r.URL.Query().Get("type") == "user" {
-				scanUsers.Add(1)
+				scanUsers++
+				scans[memo] = true
 			}
-			if memo == nil && r.URL.Query().Get("type") == authConfigType {
-				liveConfigs.Add(1)
+			if r.URL.Query().Get("type") == authConfigType {
+				loads[memo] = true
 			}
 			return nil
 		}}}
 		for range 2 {
 			status(t, request(t, s, "GET", "/api/v3/messages", "key.secret", ""), 200)
 		}
-		if scanUsers.Load() != 2 || liveConfigs.Load() < 4 {
-			t.Fatalf("scan user reads=%d live config reads=%d", scanUsers.Load(), liveConfigs.Load())
+		if scanUsers != 2 || len(scans) != 2 || len(loads) != 4 {
+			t.Fatalf("scan user reads=%d scans=%d fresh config loads=%d", scanUsers, len(scans), len(loads))
+		}
+		for scan := range scans {
+			if loads[scan] {
+				t.Fatal("configuration load shared the scan's memo")
+			}
 		}
 	})
 	t.Run("budgets and failed reads", func(t *testing.T) {

@@ -111,7 +111,7 @@ func TestIdentityQueries_CanonicalThenIntegrity(t *testing.T) {
 					if namedIdentityRequest(r, kind) {
 						q := r.URL.Query()
 						tag := "C"
-						expected := url.Values{"rootNodeId": {"10"}, "linkedto": {strconv.FormatInt(group, 10)}, "type": {kind}, "name": {name}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType,linkDetails"}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {"0"}}
+						expected := url.Values{"rootNodeId": {"10"}, "linkedto": {strconv.FormatInt(group, 10)}, "type": {kind}, "name": {name}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType"}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {"0"}}
 						if kind == "channel" {
 							expected.Del("rootNodeId")
 							expected.Set("fields", expected.Get("fields")+",skipEmbedding")
@@ -139,7 +139,7 @@ func TestIdentityQueries_CanonicalThenIntegrity(t *testing.T) {
 					want = []string{"C", "I", "/api/nodes", fmt.Sprintf("/api/nodes/%d/links", id), "C", "item", fmt.Sprintf("/api/nodes/%d/content", id)}
 				}
 				if state == "sterile" {
-					want = []string{"C", "I", fmt.Sprintf("/api/nodes/%d/links", id), "C", "item", fmt.Sprintf("/api/nodes/%d/content", id)}
+					want = []string{"C", "I", "item", fmt.Sprintf("/api/nodes/%d/links", id), "C", "item", fmt.Sprintf("/api/nodes/%d/content", id)}
 				}
 				if state == "linked-empty" {
 					want = append(want, fmt.Sprintf("/api/nodes/%d/content", id))
@@ -218,17 +218,15 @@ func TestIdentityQueries_MixedDuplicate(t *testing.T) {
 
 func TestIdentityQueries_CorruptionNoWrites(t *testing.T) {
 	for _, kind := range []string{"user", "channel"} {
-		for _, shape := range []string{"published-orphan", "published-wrong", "empty-wrong", "empty-foreign", "empty-semantic", "malformed-content"} {
+		for _, shape := range []string{"published-orphan", "published-wrong", "empty-wrong", "empty-foreign", "malformed-content"} {
 			t.Run(kind+"/"+shape, func(t *testing.T) {
-				f, s, v, group := identityQueryFixture(t, kind)
+				f, s, v, _ := identityQueryFixture(t, kind)
 				n := seedQueryIdentity(f, kind, v, shape == "malformed-content", strings.HasPrefix(shape, "published"))
 				switch shape {
 				case "published-wrong", "empty-wrong":
 					f.edges = append(f.edges, relation{Source: 90, Target: 11, Type: "None"})
 				case "empty-foreign":
 					f.edges = append(f.edges, relation{Source: 90, Target: 31, Type: "None"})
-				case "empty-semantic":
-					f.edges = append(f.edges, relation{Source: 90, Target: group, Type: "Unidirectional", Context: "authored-by"})
 				case "malformed-content":
 					bad := "{}"
 					n.Content = &bad
@@ -299,7 +297,7 @@ func TestIdentityQueries_PartialRetrySameID(t *testing.T) {
 func TestIdentityQueries_ResponseMetadata(t *testing.T) {
 	for _, kind := range []string{"user", "channel"} {
 		for _, phase := range []string{"C", "I", "item"} {
-			for _, field := range []string{"id", "root", "type", "name", "owner", "access", "edges", "content", "content-type"} {
+			for _, field := range []string{"id", "root", "type", "name", "owner", "access", "content", "content-type"} {
 				t.Run(kind+"/"+phase+"/"+field, func(t *testing.T) {
 					f, s, v, _ := identityQueryFixture(t, kind)
 					seedQueryIdentity(f, kind, v, true, true)
@@ -332,8 +330,6 @@ func TestIdentityQueries_ResponseMetadata(t *testing.T) {
 								rows[0]["ownerId"] = json.RawMessage("21")
 							case "access":
 								rows[0]["access"] = json.RawMessage(`"Read"`)
-							case "edges":
-								delete(rows[0], "linkDetails")
 							case "content":
 								rows[0]["content"] = json.RawMessage(`"{}"`)
 							case "content-type":

@@ -22,6 +22,7 @@ func authProfileName(name string) bool {
 }
 
 func (g *graph) loadConfig(ctx context.Context) (*authConfig, error) {
+	ctx = context.WithValue(ctx, graphReadMemoKey, &graphReadMemo{graph: g, responses: make(map[string][]byte)})
 	owner, err := g.serviceIdentity(ctx)
 	if err != nil {
 		return nil, err

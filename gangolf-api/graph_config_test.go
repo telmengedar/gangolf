@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -384,6 +385,34 @@ func TestLoadConfig_ConflictingSelectedAndNamedReadbacksAreRejected(t *testing.T
 	cfg, err := s.graph.loadConfig(context.Background())
 	if changed != 1 || err != errCorrupt || cfg != nil || f.writes != 0 {
 		t.Fatalf("changed=%d error=%v loaded=%v writes=%d", changed, err, cfg != nil, f.writes)
+	}
+}
+
+func TestLoadConfig_ReadbackWithReorderedLinksIsAccepted(t *testing.T) {
+	for _, kind := range []string{authConfigType, twitchConfigType} {
+		t.Run(kind, func(t *testing.T) {
+			f, s := newResourceFixture(t)
+			provisionTwitch(t, f, 30, "7", "101")
+			reordered := 0
+			observeIdentityWire(s, nil, func(r *http.Request, response *http.Response) {
+				if !namedIdentityRequest(r, kind) {
+					return
+				}
+				rewriteIdentityPage(t, response, func(page map[string]json.RawMessage) {
+					var rows []node
+					if err := json.Unmarshal(page["result"], &rows); err != nil || len(rows) != 1 || len(rows[0].Links) < 2 {
+						t.Fatalf("readback without several links: rows=%v err=%v", rows, err)
+					}
+					slices.Reverse(rows[0].Links)
+					page["result"], _ = json.Marshal(rows)
+					reordered++
+				})
+			})
+			cfg, err := s.graph.loadConfig(context.Background())
+			if reordered == 0 || err != nil || len(cfg.twitch) != 1 {
+				t.Fatalf("reordered=%d error=%v", reordered, err)
+			}
+		})
 	}
 }
 

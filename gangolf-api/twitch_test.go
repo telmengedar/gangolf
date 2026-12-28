@@ -123,7 +123,7 @@ func TestTwitchConfigProfilesAndSemanticEdges(t *testing.T) {
 				f.nodes[30] = n
 			}
 			cfg, err := s.graph.loadConfig(context.Background())
-			if change == "valid" || change == "enabled" {
+			if change == "valid" || change == "enabled" || change == "incoming-channel-forgery" {
 				if err != nil || len(cfg.twitch) != 1 || *cfg.twitch[0].Enabled != (change == "enabled") {
 					t.Fatalf("config=%+v err=%v", cfg, err)
 				}
@@ -515,10 +515,17 @@ func TestTwitchInactiveAuthProfileDoesNotBlendTenantGrants(t *testing.T) {
 func TestTwitchProfileEndpointMetadataIsValidated(t *testing.T) {
 	for _, target := range []int64{31, 12} {
 		for _, change := range []string{"owner", "access", "root", "type", "group", "content", "identity", "missing-reciprocal-edge"} {
+			if target == 31 && change == "missing-reciprocal-edge" {
+				continue
+			}
 			t.Run(strconv.FormatInt(target, 10)+"/"+change, func(t *testing.T) {
 				f, s := newResourceFixture(t)
 				provisionTwitch(t, f, 30, "7", "101")
 				changed := 0
+				if target == 31 && change == "group" {
+					f.edges[1].Target = 11
+					changed++
+				}
 				f.corrupt = func(n *node) {
 					if n.ID != target {
 						return

@@ -179,6 +179,9 @@ func (c *Core) consumeFence(feed messages.Feed, all bool) error {
 }
 func (c *Core) ingestEvent(line window.Line, all bool) {
 	if targets, ok := c.routes[line.Key]; ok {
+		if !all && len(c.closing) == 0 && !line.Own {
+			c.log.Info("read a live line", "service", line.Service, "channel", line.Channel, "id", line.ID, "delayMs", c.now().Sub(line.Time).Milliseconds())
+		}
 		short := c.minWords[line.Key] > 0 && words(line.Text) < c.minWords[line.Key]
 		for _, target := range targets {
 			copied := line

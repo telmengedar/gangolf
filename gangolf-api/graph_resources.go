@@ -52,6 +52,14 @@ func domainGroup(kind string) (string, bool) {
 	}
 }
 
+func linkFields(name string) string {
+	switch name {
+	case "user", "channel", "Users", "Channels", "Messages":
+		return ""
+	}
+	return ",linkDetails"
+}
+
 func (g *graph) groupID(kind string) (int64, bool) {
 	if _, ok := domainGroup(kind); !ok {
 		return 0, false
@@ -79,10 +87,7 @@ func exactMembership(n node, group int64) bool {
 			continue
 		}
 		if e.Type == "Unidirectional" {
-			if n.Type == twitchConfigType && e.Source == n.ID && (e.Context == "configured-for" || e.Context == "uses-auth-config") || n.Type == authConfigType && e.Target == n.ID && e.Context == "uses-auth-config" || n.Type == "channel" && e.Target == n.ID && e.Context == "configured-for" {
-				continue
-			}
-			if n.Type == "user" && e.Target == n.ID && e.Context == "authored-by" || n.Type == "channel" && e.Target == n.ID && e.Context == "in-channel" {
+			if n.Type == twitchConfigType && e.Source == n.ID && (e.Context == "configured-for" || e.Context == "uses-auth-config") || n.Type == authConfigType && e.Target == n.ID && e.Context == "uses-auth-config" {
 				continue
 			}
 			if n.Type == "message" && (e.Source == n.ID && (e.Context == "authored-by" || e.Context == "in-channel" || e.Context == "replies-to") || e.Target == n.ID && e.Context == "replies-to") {
@@ -99,7 +104,7 @@ func (g *graph) groupByName(ctx context.Context, name string, owner int64) (node
 	offset, total := 0, -1
 	var last int64
 	for {
-		q := url.Values{"rootNodeId": {strconv.FormatInt(g.root, 10)}, "name": {name}, "fields": {"id,name,type,rootNodeId,ownerId,access,skipEmbedding,linkDetails"}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {strconv.Itoa(offset)}}
+		q := url.Values{"rootNodeId": {strconv.FormatInt(g.root, 10)}, "name": {name}, "fields": {"id,name,type,rootNodeId,ownerId,access,skipEmbedding" + linkFields(name)}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {strconv.Itoa(offset)}}
 		data, err := g.request(ctx, http.MethodGet, "/nodes", q, nil)
 		if err != nil {
 			return node{}, err
@@ -132,7 +137,7 @@ func (g *graph) groupByName(ctx context.Context, name string, owner int64) (node
 		return node{}, errCorrupt
 	}
 	n := result[0]
-	if n.ID <= 0 || n.Root != g.root || n.Type != "" || !n.TypeIsNull || n.Owner != owner || !n.privateAccess() || !plainLinkBetween(n.Links, n.ID, g.root) {
+	if n.ID <= 0 || n.Root != g.root || n.Type != "" || !n.TypeIsNull || n.Owner != owner || !n.privateAccess() || linkFields(name) != "" && !plainLinkBetween(n.Links, n.ID, g.root) {
 		return node{}, errCorrupt
 	}
 	return n, nil
@@ -224,7 +229,7 @@ func (g *graph) queryResourceItem(ctx context.Context, kind, name string, owner,
 	offset, total := 0, -1
 	var last int64
 	for {
-		q := url.Values{"rootNodeId": {strconv.FormatInt(g.root, 10)}, "type": {kind}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType,linkDetails"}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {strconv.Itoa(offset)}}
+		q := url.Values{"rootNodeId": {strconv.FormatInt(g.root, 10)}, "type": {kind}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType" + linkFields(kind)}, "sort": {"id"}, "descending": {"false"}, "count": {"500"}, "continue": {strconv.Itoa(offset)}}
 		if kind == "channel" {
 			q.Del("rootNodeId")
 			q.Set("fields", q.Get("fields")+",skipEmbedding")
@@ -255,7 +260,7 @@ func (g *graph) queryResourceItem(ctx context.Context, kind, name string, owner,
 		}
 		total = *page.Total
 		for _, n := range page.Result {
-			if n.ID <= last || id > 0 && n.ID != id || n.Type != kind || !(kind == "channel" && g.validChannelNode(ctx, n, owner) || kind != "channel" && g.privateNode(n, owner)) || n.Links == nil || name != "" && n.Name != name || group > 0 && !exactMembership(n, group) {
+			if n.ID <= last || id > 0 && n.ID != id || n.Type != kind || !(kind == "channel" && g.validChannelNode(ctx, n, owner) || kind != "channel" && g.privateNode(n, owner)) || name != "" && n.Name != name || linkFields(kind) != "" && (n.Links == nil || group > 0 && !exactMembership(n, group)) {
 				return nil, errCorrupt
 			}
 			last = n.ID
@@ -338,6 +343,19 @@ func sameIdentityProjection(a, b node) bool {
 	return a.privateAccess() && b.privateAccess() && reflect.DeepEqual(canonicalIdentityProjection(a), canonicalIdentityProjection(b))
 }
 
+func (g *graph) requireNoLinks(ctx context.Context, id int64) error {
+	q := url.Values{"id": {strconv.FormatInt(id, 10)}, "fields": {"id,linkDetails"}, "count": {"2"}}
+	data, err := g.request(ctx, http.MethodGet, "/nodes", q, nil)
+	if err != nil {
+		return err
+	}
+	var page graphPage
+	if json.Unmarshal(data, &page) != nil || page.Total != 1 || len(page.Result) != 1 || page.Result[0].ID != id || page.Result[0].Links == nil || len(page.Result[0].Links) != 0 {
+		return errCorrupt
+	}
+	return nil
+}
+
 func (g *graph) resolveIdentity(ctx context.Context, kind string, value identityContent, owner int64) (int64, error) {
 	key := value.ServiceID
 	if kind == "channel" {
@@ -377,8 +395,11 @@ func (g *graph) resolveIdentity(ctx context.Context, kind string, value identity
 			}
 		} else {
 			n = integrity[0]
-			if n.Content != nil && *n.Content != "" || len(n.Links) != 0 {
+			if n.Content != nil && *n.Content != "" {
 				return 0, errCorrupt
+			}
+			if err := g.requireNoLinks(ctx, n.ID); err != nil {
+				return 0, err
 			}
 			group, ok := g.groupID(kind)
 			if !ok {
@@ -444,7 +465,7 @@ func (g *graph) readEntity(ctx context.Context, id int64, kind string, owner int
 			return n, nil
 		}
 	}
-	q := url.Values{"id": {strconv.FormatInt(id, 10)}, "rootNodeId": {strconv.FormatInt(g.root, 10)}, "linkedto": {strconv.FormatInt(group, 10)}, "type": {kind}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType,linkDetails"}, "count": {"2"}}
+	q := url.Values{"id": {strconv.FormatInt(id, 10)}, "rootNodeId": {strconv.FormatInt(g.root, 10)}, "linkedto": {strconv.FormatInt(group, 10)}, "type": {kind}, "fields": {"id,name,type,rootNodeId,ownerId,access,content,contentType" + linkFields(kind)}, "count": {"2"}}
 	if kind == "channel" {
 		q.Del("rootNodeId")
 		q.Set("fields", q.Get("fields")+",skipEmbedding")
@@ -461,13 +482,8 @@ func (g *graph) readEntity(ctx context.Context, id int64, kind string, owner int
 		return node{}, errCorrupt
 	}
 	n := page.Result[0]
-	if n.ID != id || n.Type != kind || !(kind == "channel" && g.validChannelNode(ctx, n, owner) || kind != "channel" && g.privateNode(n, owner)) || !exactMembership(n, group) {
+	if n.ID != id || n.Type != kind || !(kind == "channel" && g.validChannelNode(ctx, n, owner) || kind != "channel" && g.privateNode(n, owner)) || linkFields(kind) != "" && !exactMembership(n, group) {
 		return node{}, errCorrupt
-	}
-	if kind == "channel" {
-		if err := g.validateConfigIncoming(ctx, n, owner); err != nil {
-			return node{}, err
-		}
 	}
 	if err := ctx.Err(); err != nil {
 		return node{}, err

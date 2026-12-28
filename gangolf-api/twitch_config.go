@@ -106,8 +106,7 @@ func (g *graph) validateTwitchProfile(ctx context.Context, n node, owner int64) 
 	for _, ref := range []struct {
 		kind      string
 		id, group int64
-		relation  string
-	}{{authConfigType, authID, g.configurationGroup(), "uses-auth-config"}, {"channel", channelID, g.groupsChannel(), "configured-for"}} {
+	}{{authConfigType, authID, g.configurationGroup()}, {"channel", channelID, g.groupsChannel()}} {
 		nodes, err := g.queryResourceItem(ctx, ref.kind, "", owner, ref.group, ref.id)
 		if err != nil {
 			return p, err
@@ -116,15 +115,6 @@ func (g *graph) validateTwitchProfile(ctx context.Context, n node, owner int64) 
 			return p, errCorrupt
 		}
 		target := nodes[0]
-		found := 0
-		for _, e := range target.Links {
-			if e.Source == n.ID && e.Target == target.ID && e.Type == "Unidirectional" && e.Context == ref.relation {
-				found++
-			}
-		}
-		if found != 1 {
-			return p, errCorrupt
-		}
 		if ref.kind == "channel" {
 			media, _, err := mime.ParseMediaType(target.ContentType)
 			if err != nil || media != "application/json" {
@@ -140,8 +130,19 @@ func (g *graph) validateTwitchProfile(ctx context.Context, n node, owner int64) 
 			if len(channels) != 1 || channels[0].ID != target.ID {
 				return p, errCorrupt
 			}
-		} else if err := g.validateAuthProfileReference(ctx, target, owner); err != nil {
-			return p, err
+		} else {
+			found := 0
+			for _, e := range target.Links {
+				if e.Source == n.ID && e.Target == target.ID && e.Type == "Unidirectional" && e.Context == "uses-auth-config" {
+					found++
+				}
+			}
+			if found != 1 {
+				return p, errCorrupt
+			}
+			if err := g.validateAuthProfileReference(ctx, target, owner); err != nil {
+				return p, err
+			}
 		}
 	}
 	return p, nil
@@ -180,7 +181,7 @@ func (g *graph) validateConfigIncoming(ctx context.Context, n node, owner int64)
 		if e.Context != "configured-for" && e.Context != "uses-auth-config" {
 			continue
 		}
-		if e.Target != n.ID || e.Type != "Unidirectional" || n.Type == "channel" && e.Context != "configured-for" || n.Type == authConfigType && e.Context != "uses-auth-config" {
+		if e.Target != n.ID || e.Type != "Unidirectional" || e.Context != "uses-auth-config" {
 			return errCorrupt
 		}
 		rows, err := g.queryResourceItem(ctx, twitchConfigType, "", owner, g.configurationGroup(), e.Source)
@@ -194,11 +195,7 @@ func (g *graph) validateConfigIncoming(ctx context.Context, n node, owner int64)
 		if err != nil {
 			return err
 		}
-		expected := p.ChannelID
-		if n.Type == authConfigType {
-			expected = p.AuthConfigID
-		}
-		if expected != strconv.FormatInt(n.ID, 10) {
+		if p.AuthConfigID != strconv.FormatInt(n.ID, 10) {
 			return errCorrupt
 		}
 	}
