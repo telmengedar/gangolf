@@ -152,7 +152,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `model` | `cohere-transcribe-2.0` | it had the fewest word errors in a first comparison, with one German speaker. Or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `qwen3-asr-1.7b` (1.7 GB) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off, and `corrections` too |
-| `corrections` | eight spellings | misheard names and the right ones, see below |
+| `corrections` | nine spellings | misheard names and the right ones, see below |
 | `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
@@ -169,24 +169,26 @@ A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)
 
 ```
 [corrections]
-'[Dd]evoid(?! of )' = "DiVoid"
+'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
+'devoid(?= [0-9])' = "DiVoid"
 DevOrd = "DiVoid"
 Gengolf = "Gangolf"
 GangGov = "Gangolf"
 Gangov = "Gangolf"
-'Gang of(?! (Four|Six|Eight|[^A-Z]))' = "Gangolf"
-'Game of(?= Audio)' = "Gangolf"
-'Celine(?! [A-Z])' = "Selene"
+'Gang of(?= Audio\b|[,.!?](?!\.))' = "Gangolf"
+'Game of(?= Audio\b)' = "Gangolf"
+'Celine(?![- ]([^a-zäöü0-9]|(de|di|la|le|van|von) ))' = "Selene"
 ```
 
-Each left side is a regular expression for whole words. Four of them are also real words, and stay as heard in these places:
+Each left side is a regular expression for whole words. To ignore upper and lower case, write `(?i:devoid)`. Some of them are also real words. They become the name only in clear places, and in doubt the text stays as heard:
 
 | Heard | Stays as heard | Becomes the name |
 |---|---|---|
-| `devoid` | before `of`: `devoid of sense` | everywhere else |
-| `Gang of` | in lower case, before `Four`, `Six` or `Eight`, and before a small letter or a number | before another capital letter or a punctuation mark: `Gang of Audio` |
+| `Devoid` | before `of`: `Devoid of sense`, `Devoid, of course, of sense` | everywhere else |
+| `devoid` | everywhere else: `completely devoid.` | before a number: `devoid 17` |
+| `Gang of` | everywhere else: `Gang of Four` | before `Audio` and before one of `, . ! ?` |
 | `Game of` | everywhere else: `Game of Chess` | before `Audio` |
-| `Celine` | before a capital letter: `Celine Dion` | everywhere else, **also if you mean a person called Celine** |
+| `Celine` | before a surname or a second name: `Celine Dion`, `Celine van Dam`, `Celine-Marie` | everywhere else, **also if you mean a person called Celine** |
 
 The model does not always mishear a name in the same way, so this list grows with use. To change it, edit the table `[corrections]` in the settings file. A file written by an earlier version has no such table and uses the defaults: put the whole table above, with your changes, at its end.
 

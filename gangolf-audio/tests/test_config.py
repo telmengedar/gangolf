@@ -4,6 +4,7 @@ import pytest
 
 from gangolf_audio.config import Target, load_configuration, store_microphone
 from gangolf_audio.errors import ToolError
+from gangolf_audio.names import correct_names
 
 GANGOLF = '[[targets]]\nname = "A"\nkey = "F7"\nkind = "gangolf"\naddress = "http://a:1/api"\n'
 
@@ -60,6 +61,12 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ("corrections = { Devoid = 1 }", "corrections must be pairs of a regular expression and a name"),
         ('corrections = { "" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
         ('corrections = { "(" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { '(?i)devoid' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { '(?x)devoid' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a)|(?:b' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'x*' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a|' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a{99999999999}' = 'DiVoid' }", "corrections must be pairs of a regular expression"),
         ("targets = []", "targets must have at least one target"),
         ("targets = [1]", "targets must look like the default ones"),
         ('[[targets]]\nname = "A"\nkey = "F8"', "the kind of a target must be one of divoid, gangolf"),
@@ -88,6 +95,13 @@ def test_load_configuration_when_a_setting_is_wrong_names_it(written: str, messa
 
     with pytest.raises(ToolError, match=message):
         load_configuration(path)
+
+
+def test_load_configuration_when_a_spelling_ignores_case_inside_a_group_accepts_it(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("corrections = { '(?i:devoid)' = 'DiVoid' }")
+
+    assert correct_names("DEVOID devoid", load_configuration(path).corrections) == "DiVoid DiVoid"
 
 
 def test_load_configuration_when_an_address_holds_a_password_does_not_repeat_it(tmp_path: Path) -> None:

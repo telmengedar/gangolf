@@ -27,10 +27,16 @@ def adds_name(listed: str, plain: str, names: list[str]) -> bool:
     )
 
 
+def misheard(spelling: str) -> re.Pattern[str]:
+    """Return the pattern that finds a misheard spelling as whole words."""
+    re.compile(spelling)
+    return re.compile(rf"(?<!\w)(?:{spelling})(?!\w)")
+
+
 def correct_names(text: str, corrections: dict[str, str]) -> str:
     """Return a text in which the right name replaces all whole words that match a misheard spelling."""
     for heard, name in corrections.items():
-        text = re.sub(rf"(?<!\w)(?:{heard})(?!\w)", lambda _: name, text)
+        text = misheard(heard).sub(lambda match: match[0] and name, text)
     return text
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
+from gangolf_audio.names import misheard
 
 LANGUAGES = ("auto", "de", "en")
 TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
@@ -24,14 +25,15 @@ microphone = ""
 keep_recordings = false
 
 [corrections]
-'[Dd]evoid(?! of )' = "DiVoid"
+'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
+'devoid(?= [0-9])' = "DiVoid"
 DevOrd = "DiVoid"
 Gengolf = "Gangolf"
 GangGov = "Gangolf"
 Gangov = "Gangolf"
-'Gang of(?! (Four|Six|Eight|[^A-Z]))' = "Gangolf"
-'Game of(?= Audio)' = "Gangolf"
-'Celine(?! [A-Z])' = "Selene"
+'Gang of(?= Audio\\b|[,.!?](?!\\.))' = "Gangolf"
+'Game of(?= Audio\\b)' = "Gangolf"
+'Celine(?![- ]([^a-zäöü0-9]|(de|di|la|le|van|von) ))' = "Selene"
 
 [[targets]]
 name = "Selene"
@@ -111,10 +113,10 @@ def load_configuration(path: Path) -> Configuration:
 
 def _is_correction(heard: str, name: object) -> bool:
     try:
-        re.compile(heard)
-    except re.error:
+        pattern = misheard(heard)
+    except (re.error, OverflowError):
         return False
-    return heard != "" and isinstance(name, str)
+    return isinstance(name, str) and not pattern.fullmatch("")
 
 
 def store_microphone(path: Path, name: str) -> None:
