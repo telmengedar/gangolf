@@ -103,6 +103,19 @@ class Display:
         """Say that no audio arrives any more."""
         self._line("microphone lost, trying to open it again")
 
+    def microphone_unavailable(self, reason: str) -> None:
+        """Say why the microphone does not open again yet."""
+        self._line(f"still waiting: {reason}")
+
+    def microphones(self, labels: list[str]) -> None:
+        """Number the sources to choose from."""
+        for number, label in enumerate(labels, 1):
+            self._line(f"{number}  {label}")
+
+    def microphone_stored(self, name: str) -> None:
+        """Say which microphone the next start uses."""
+        self._line(f"Microphone stored: {name}. The next start uses it")
+
     def microphone_back(self, microphone: str) -> None:
         """Say that audio arrives again."""
         self._line(f"Microphone: {microphone}")

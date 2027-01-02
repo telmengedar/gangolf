@@ -1,70 +1,59 @@
 """The microphone."""
 
+import subprocess
 from collections.abc import Callable
-from types import ModuleType
+from threading import Event, Thread
 
 import numpy
 
+from gangolf_audio.audio import FULL_SCALE, SAMPLE_BYTES
 from gangolf_audio.errors import ToolError
+from gangolf_audio.sources import find_source
+
+RATE = 48_000
+BLOCK_SAMPLES = 1024
+FIRST_SOUND_SECONDS = 3
 
 
 class Microphone:
-    """An open input stream that reports mono blocks at the real rate of the device."""
+    """A PipeWire recording that shares the device with other programs and reports mono blocks."""
 
     def __init__(self, wanted: str, heard: Callable[[numpy.ndarray], None]) -> None:
-        sounddevice = load_sounddevice()
-        try:
-            if sounddevice._initialized:
-                sounddevice._terminate()
-            sounddevice._initialize()
-            device = self._find(sounddevice, wanted)
-            self._stream = self._open(sounddevice, device, heard)
-        except sounddevice.PortAudioError as error:
-            raise ToolError(f"the microphone does not open: {error}") from error
-        self.name = device["name"]
-        self.rate = round(self._stream.samplerate)
+        source = find_source(wanted)
+        self.name = source.label
+        self._heard = heard
+        self._first_sound = Event()
+        self._process = subprocess.Popen(
+            [
+                "pw-record",
+                f"--target={source.name}",
+                f"--rate={RATE}",
+                "--channels=1",
+                "--format=s16",
+                f"--latency={BLOCK_SAMPLES}",
+                "--media-role=gangolf-audio",
+                "--properties={ node.dont-reconnect = true, application.name = gangolf-audio }",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        Thread(target=self._read, daemon=True).start()
+        if not self._first_sound.wait(FIRST_SOUND_SECONDS):
+            self.close()
+            raise ToolError(
+                f"{source.description} is connected but gives no sound. Another program may hold it alone: "
+                "choose its PulseAudio or PipeWire input there instead of ALSA"
+            )
 
     def close(self) -> None:
-        """Close the stream."""
-        self._stream.close()
+        """End the recording."""
+        self._process.kill()
+        self._process.wait()
 
-    @staticmethod
-    def _find(sounddevice: ModuleType, wanted: str) -> dict:
-        if not wanted:
-            return sounddevice.query_devices(kind="input")
-        inputs = [device for device in sounddevice.query_devices() if device["max_input_channels"] > 0]
-        for device in inputs:
-            if wanted.casefold() in device["name"].casefold():
-                return device
-        names = ", ".join(device["name"] for device in inputs)
-        raise ToolError(f"no microphone has {wanted!r} in its name, there are: {names}")
-
-    @staticmethod
-    def _open(sounddevice: ModuleType, device: dict, heard: Callable[[numpy.ndarray], None]):
-        def take(block: numpy.ndarray, *_: object) -> None:
-            heard(block[:, 0].copy())
-
-        def start(channels: int):
-            stream = sounddevice.InputStream(
-                device=device["index"],
-                channels=channels,
-                samplerate=device["default_samplerate"],
-                dtype="float32",
-                callback=take,
-            )
-            stream.start()
-            return stream
-
-        try:
-            return start(1)
-        except sounddevice.PortAudioError:
-            return start(device["max_input_channels"])
-
-
-def load_sounddevice() -> ModuleType:
-    """Import sounddevice, which needs the PortAudio library of the system."""
-    try:
-        import sounddevice
-    except OSError as error:
-        raise ToolError("PortAudio is missing, install it with: sudo apt install libportaudio2") from error
-    return sounddevice
+    def _read(self) -> None:
+        size = BLOCK_SAMPLES * SAMPLE_BYTES
+        while len(block := self._process.stdout.read(size)) == size:
+            self._heard(numpy.frombuffer(block, "<i2").astype(numpy.float32) / FULL_SCALE)
+            self._first_sound.set()
+        self._process.stdout.close()

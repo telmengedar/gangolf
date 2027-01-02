@@ -1,0 +1,103 @@
+from pathlib import Path
+
+import pytest
+
+from gangolf_audio.errors import ToolError
+from gangolf_audio.sources import find_source, list_sources
+from pipewire import BUILT_IN, EFFECT, RAW, install, laptop, source
+
+
+def test_list_sources_when_there_is_an_effect_chain_puts_it_last_and_marks_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, laptop(EFFECT))
+
+    assert [item.label for item in list_sources()] == [
+        "Built-in Audio Analog Stereo",
+        "SC450USB Mono",
+        "SC450USB Voice Effects (effect or virtual, no microphone)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "name"),
+    [
+        ("SC450USB: USB Audio (hw:2,0)", RAW),
+        ("HDA Intel PCH: ALC256 Analog (hw:0,0)", BUILT_IN),
+        ("SC450USB Mono", RAW),
+        ("sc450", RAW),
+        (RAW, RAW),
+        ("SC450USB Voice Effects", EFFECT),
+        ("", BUILT_IN),
+    ],
+)
+def test_find_source_when_the_name_fits_returns_it(
+    wanted: str, name: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, laptop(BUILT_IN))
+
+    assert find_source(wanted).name == name
+
+
+def test_find_source_when_an_effect_has_the_same_description_returns_the_microphone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, [source(EFFECT, "Desk"), source(RAW, "Desk", **{"device.id": 50})])
+
+    assert find_source("Desk").name == RAW
+
+
+@pytest.mark.parametrize("default", [EFFECT, "speakers"])
+def test_find_source_when_the_default_is_no_microphone_asks_for_a_choice(
+    default: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, laptop(default))
+
+    with pytest.raises(ToolError) as refused:
+        find_source("")
+
+    assert str(refused.value) == (
+        "the default input of the system is not a microphone. There are: Built-in Audio Analog Stereo, SC450USB Mono. "
+        "Choose one with: uv run --project gangolf-audio gangolf-audio microphone"
+    )
+
+
+@pytest.mark.parametrize("wanted", ["SC450USB", "SC450USB: USB Audio (hw:2,0)", "SC450USB Mono"])
+def test_find_source_when_only_the_effect_chain_is_left_does_not_take_it(
+    wanted: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, [item for item in laptop(EFFECT) if RAW not in str(item)])
+
+    with pytest.raises(ToolError, match="no connected microphone .* There are: Built-in Audio Analog Stereo. Choose"):
+        find_source(wanted)
+
+
+def test_find_source_when_there_is_no_microphone_says_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    install(monkeypatch, tmp_path, [])
+
+    with pytest.raises(ToolError, match="no connected microphone has the name 'pipewire'. There are: none. Choose"):
+        find_source("pipewire")
+
+
+def test_find_source_when_two_microphones_fit_lists_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    desks = [source(name, name, **{"device.id": 50}) for name in ("Desk left", "Desk right")]
+    install(monkeypatch, tmp_path, desks)
+
+    with pytest.raises(ToolError, match="'desk' fits more than one microphone. There are: Desk left, Desk right. Choose"):
+        find_source("desk")
+
+
+def test_list_sources_when_pipewire_is_missing_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(ToolError, match="PipeWire is missing"):
+        list_sources()
+
+
+def test_list_sources_when_pipewire_does_not_run_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    install(monkeypatch, tmp_path, [])
+    program = tmp_path / "programs" / "pw-dump"
+    program.write_text("#!/bin/sh\nexit 1\n")
+
+    with pytest.raises(ToolError, match="PipeWire, the sound system, does not answer"):
+        list_sources()

@@ -10,7 +10,7 @@ from gangolf_audio.audio import to_model_rate, write_wav
 from gangolf_audio.config import Configuration
 from gangolf_audio.display import Display
 from gangolf_audio.errors import ToolError
-from gangolf_audio.microphone import Microphone
+from gangolf_audio.microphone import RATE, Microphone
 from gangolf_audio.recorder import Recorder, Recording
 from gangolf_audio.sender import Sender
 from gangolf_audio.transcriber import Transcriber
@@ -45,7 +45,7 @@ class Live:
         with ThreadPoolExecutor(max_workers=1) as worker:
             while True:
                 recorder = Recorder(
-                    microphone.rate,
+                    RATE,
                     self._display,
                     lambda recording: worker.submit(self.process, recording, datetime.now()),
                 )
@@ -79,11 +79,15 @@ class Live:
         return Microphone(self._configuration.microphone, self._reporter(Recorder.listen))
 
     def _reopen_microphone(self) -> Microphone:
+        shown = ""
         while True:
             time.sleep(LOST_SECONDS)
             try:
                 microphone = self._open_microphone()
-            except ToolError:
+            except ToolError as error:
+                if str(error) != shown:
+                    shown = str(error)
+                    self._display.microphone_unavailable(shown)
                 continue
             while not self._events.empty():
                 self._events.get()

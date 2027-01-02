@@ -9,6 +9,8 @@ import pytest
 
 from gangolf_audio import cli
 from gangolf_audio.api_keys import ApiKeys
+from gangolf_audio.config import load_configuration
+from pipewire import EFFECT, RAW, install, laptop, source
 from servers import Answer, message_server
 from terminal import PROGRAM, run_on_terminal
 
@@ -224,3 +226,43 @@ def test_main_when_resend_is_given_sends_the_unsent_lines(
         "Unsent lines: 1. Send them with: uv run --project gangolf-audio gangolf-audio resend",
     ]
     assert API_KEY not in shown.out + shown.err
+
+
+MICROPHONE_QUESTION = "Number of the microphone (Enter alone changes nothing): "
+
+
+@pytest.mark.parametrize(
+    ("typed", "last_line", "stored", "status"),
+    [
+        ("2", "Microphone stored: SC450USB Mono. The next start uses it", "SC450USB Mono", 0),
+        ("", MICROPHONE_QUESTION, "", 0),
+        ("4", "gangolf-audio: 4 is not a number of this list, nothing was changed", "", 1),
+    ],
+)
+def test_main_when_microphone_is_given_lists_the_names_and_stores_the_choice(
+    typed: str, last_line: str, stored: str, status: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, laptop(EFFECT))
+
+    session = run_on_terminal(tmp_path, ["microphone"], [(MICROPHONE_QUESTION, f"{typed}\n")])
+
+    lines = session.shown.splitlines()
+    first = lines.index("1  Built-in Audio Analog Stereo")
+    assert lines[first:first + 3] == [
+        "1  Built-in Audio Analog Stereo",
+        "2  SC450USB Mono",
+        "3  SC450USB Voice Effects (effect or virtual, no microphone)",
+    ]
+    assert lines[-1].endswith(last_line)
+    assert session.status == status
+    assert load_configuration(tmp_path / ".config" / "gangolf-audio" / "config.toml").microphone == stored
+
+
+def test_main_when_two_microphones_have_one_description_stores_the_unique_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    install(monkeypatch, tmp_path, [source(name, "Desk", **{"device.id": 50}) for name in (RAW, "other")])
+
+    run_on_terminal(tmp_path, ["microphone"], [(MICROPHONE_QUESTION, "1\n")])
+
+    assert load_configuration(tmp_path / ".config" / "gangolf-audio" / "config.toml").microphone == RAW

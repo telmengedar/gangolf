@@ -2,12 +2,12 @@
 
 Hold a key, speak, release: the text appears in the terminal and is sent to the target of the key. F8 is Selene, F9 is Gangolf. The speech is transcribed on this laptop, only the text leaves it.
 
-It runs on Linux with an X11 session, which is the usual session of Linux Mint.
+It runs on Linux with an X11 session and the sound system PipeWire, which is what Linux Mint 22 uses.
 
 ## Install once
 
 ```
-sudo apt install curl libportaudio2
+sudo apt install curl
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
@@ -59,6 +59,24 @@ uv run --project gangolf-audio gangolf-audio login Selene
 
 The keys are in `~/.config/gangolf-audio/api-keys.json`, which only your user can read. The tool never shows them.
 
+## Choose the microphone once
+
+```
+uv run --project gangolf-audio gangolf-audio microphone
+```
+
+It lists the microphones by name and asks for a number. The names are an example:
+
+```
+1  Built-in Audio Analog Stereo
+2  SC450USB Mono
+3  Voice Effects (effect or virtual, no microphone)
+Number of the microphone (Enter alone changes nothing): 2
+Microphone stored: SC450USB Mono. The next start uses it
+```
+
+Choose the microphone itself, not the effect chain: the effects are for the audience and cost words in the transcription. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
+
 ## Start
 
 From the checkout of the repository:
@@ -69,10 +87,11 @@ uv run --project gangolf-audio gangolf-audio
 
 The first start downloads Python packages and the speech model (1.7 GB). Later starts use the files on disk.
 
-It works when these two lines appear, with your graphics card and your numbers:
+It works when these lines appear, with your graphics card, your numbers and your microphone:
 
 ```
 Model qwen3-asr-1.7b on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 5.5 GB before loading, 3.2 GB after
+Microphone: SC450USB Mono
 Ready. Hold F8 for Selene, F9 for Gangolf. Ctrl+C ends.
 ```
 
@@ -121,7 +140,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `model` | `qwen3-asr-1.7b` | or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `cohere-transcribe-2.0` (1.4 GB, does not use `names`) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
-| `microphone` | empty: the system default | a part of the device name. Read the note on OBS below first |
+| `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. If it is empty and the system default is an effect chain, the tool stops and says so |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
@@ -131,7 +150,19 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
 
-**Leave `microphone` empty if OBS uses the same microphone.** A device name usually opens the hardware directly, and then only one program can use it: either the tool stops with `the microphone does not open`, or OBS gets no sound from it. To use a certain microphone in both, choose it as the input device in the sound settings of Linux Mint and keep the setting empty.
+A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared. `pipewire` or `default` no longer works: choose a microphone with the command above.
+
+## When the microphone does not work
+
+The tool keeps trying to open a microphone it has lost, and continues by itself once it is back.
+
+| Text | Check |
+|---|---|
+| `no connected microphone has the name …` | Plug it in, or choose another one with the command `microphone` |
+| `… is connected but gives no sound` | Another program uses the device alone. In OBS the source must be `Audio Input Capture (PulseAudio)` or a PipeWire one, not `ALSA`. The same holds for the effect chain |
+| `the default input of the system is not a microphone` | Choose one with the command `microphone` |
+
+The tool keeps the microphone open while it runs, so that the first word is not cut off. Only the last 0.3 seconds are held in memory until you press a key.
 
 ## Compare the models
 
