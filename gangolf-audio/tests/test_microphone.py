@@ -1,101 +1,89 @@
-import sys
-from types import SimpleNamespace
+import json
+import time
+from pathlib import Path
+from queue import SimpleQueue
 
 import numpy
 import pytest
 
 from gangolf_audio.errors import ToolError
-from gangolf_audio.microphone import Microphone
+from gangolf_audio.microphone import BLOCK_SAMPLES, Microphone
+from pipewire import EFFECT, RAW, install, laptop
 
-DEVICES = [
-    {"index": 0, "name": "Speakers", "max_input_channels": 0, "default_samplerate": 48_000.0},
-    {"index": 1, "name": "Built-in", "max_input_channels": 2, "default_samplerate": 48_000.0},
-    {"index": 2, "name": "Shure MV7: USB Audio", "max_input_channels": 2, "default_samplerate": 44_100.0},
-]
-
-
-class PortAudioError(Exception):
-    """The error of sounddevice."""
+PLAY = f"""
+import array
+os.write(1, array.array("h", [8192] * {BLOCK_SAMPLES} + [-16384] * {BLOCK_SAMPLES}).tobytes() + b"error text")
+"""
 
 
-class StereoOnlyStream:
-    """A stream that refuses mono and reuses its buffer, as drivers do."""
-
-    def __init__(self, device: int, channels: int, samplerate: float, dtype: str, callback) -> None:
-        if channels == 1:
-            raise PortAudioError("Invalid number of channels")
-        self.samplerate = samplerate
-        self._callback = callback
-        self._buffer = numpy.zeros((4, channels), dtype)
-
-    def start(self) -> None:
-        for value in (0.25, 0.5):
-            self._buffer[:] = [value, -value]
-            self._callback(self._buffer, 4, None, None)
-
-    def close(self) -> None:
-        pass
-
-
-class BrokenStream:
-    """A stream that never opens."""
-
-    def __init__(self, **_: object) -> None:
-        raise PortAudioError("Device unavailable")
-
-
-def install(monkeypatch: pytest.MonkeyPatch, stream: type) -> None:
-    def query_devices(kind: str | None = None):
-        return DEVICES[1] if kind == "input" else DEVICES
-
-    module = SimpleNamespace(
-        InputStream=stream,
-        PortAudioError=PortAudioError,
-        query_devices=query_devices,
-        _initialized=1,
-        _initialize=lambda: None,
-        _terminate=lambda: None,
-    )
-    monkeypatch.setitem(sys.modules, "sounddevice", module)
-
-
-def test_microphone_when_part_of_the_name_is_given_opens_that_device(monkeypatch: pytest.MonkeyPatch) -> None:
-    install(monkeypatch, StereoOnlyStream)
-    blocks: list[numpy.ndarray] = []
-
-    microphone = Microphone("shure", blocks.append)
-
-    assert (microphone.name, microphone.rate) == ("Shure MV7: USB Audio", 44_100)
-    assert [block.tolist() for block in blocks] == [[0.25] * 4, [0.5] * 4]
-
-
-def test_microphone_when_no_name_is_given_opens_the_system_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    install(monkeypatch, StereoOnlyStream)
-
-    assert Microphone("", lambda block: None).name == "Built-in"
-
-
-def test_microphone_when_the_name_matches_nothing_lists_the_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    install(monkeypatch, StereoOnlyStream)
-
-    with pytest.raises(ToolError, match="there are: Built-in, Shure MV7: USB Audio"):
-        Microphone("Rode", lambda block: None)
-
-
-def test_microphone_when_the_device_does_not_open_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    install(monkeypatch, BrokenStream)
-
-    with pytest.raises(ToolError, match="the microphone does not open: Device unavailable"):
-        Microphone("", lambda block: None)
-
-
-def test_microphone_when_portaudio_is_missing_names_the_package(
-    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+def test_microphone_when_opened_reports_blocks_of_the_chosen_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    folder = tmp_path_factory.mktemp("modules")
-    (folder / "sounddevice.py").write_text('raise OSError("PortAudio library not found")\n')
-    monkeypatch.delitem(sys.modules, "sounddevice", raising=False)
-    monkeypatch.syspath_prepend(folder)
+    arguments = install(monkeypatch, tmp_path, laptop(EFFECT), PLAY)
+    blocks: SimpleQueue = SimpleQueue()
 
-    with pytest.raises(ToolError, match="libportaudio2"):
-        Microphone("", lambda block: None)
+    microphone = Microphone("SC450USB: USB Audio (hw:2,0)", blocks.put)
+    heard: list[numpy.ndarray] = [blocks.get(timeout=5), blocks.get(timeout=5)]
+    microphone.close()
+
+    assert microphone.name == "SC450USB Mono"
+    assert [(block.dtype, block.tolist()) for block in heard] == [
+        (numpy.float32, [0.25] * BLOCK_SAMPLES),
+        (numpy.float32, [-0.5] * BLOCK_SAMPLES),
+    ]
+    assert blocks.empty()
+    given = json.loads(arguments.read_text())
+    assert f"--target={RAW}" in given
+    assert any("node.dont-reconnect = true" in argument for argument in given)
+
+
+@pytest.mark.parametrize("wanted", ["", "pipewire", "default"])
+def test_microphone_when_the_system_default_is_wanted_asks_for_it_by_target(
+    wanted: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    arguments = install(monkeypatch, tmp_path, laptop(EFFECT), PLAY)
+
+    microphone = Microphone(wanted, lambda block: None)
+    microphone.close()
+
+    assert microphone.name == "SC450USB Voice Effects (effect or virtual, no microphone)"
+    given = json.loads(arguments.read_text())
+    assert [argument for argument in given if argument.startswith("--target")] == ["--target=-1"]
+    assert not any("dont-reconnect" in argument for argument in given)
+
+
+@pytest.mark.parametrize("recording", ["time.sleep(60)", "print('error text')"])
+def test_microphone_when_it_gives_no_sound_says_so_and_ends_the_recording(
+    recording: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started = tmp_path / "process"
+    install(
+        monkeypatch, tmp_path, laptop(EFFECT), f"open({str(started)!r}, 'w').write(str(os.getpid()))\n{recording}"
+    )
+
+    with pytest.raises(ToolError, match="SC450USB Mono gives no sound. Another program may hold it"):
+        Microphone("SC450USB", lambda block: None)
+
+    assert not Path("/proc", started.read_text()).exists()
+
+
+def test_close_when_recording_ends_the_program(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    started = tmp_path / "process"
+    install(
+        monkeypatch,
+        tmp_path,
+        laptop(EFFECT),
+        f"open({str(started)!r}, 'w').write(str(os.getpid()))\nwhile True: os.write(1, bytes(2048)); time.sleep(0.01)",
+    )
+    blocks: list[numpy.ndarray] = []
+    microphone = Microphone("SC450USB", blocks.append)
+    process = Path("/proc", started.read_text())
+    assert process.exists()
+
+    microphone.close()
+
+    assert not process.exists()
+    time.sleep(0.2)
+    count = len(blocks)
+    time.sleep(0.2)
+    assert len(blocks) == count

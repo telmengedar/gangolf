@@ -8,7 +8,7 @@ from transcribe_cpp import TranscribeError
 
 from gangolf_audio.api_keys import ApiKeys
 from gangolf_audio.comparison import compare
-from gangolf_audio.config import Configuration, Target, load_configuration
+from gangolf_audio.config import Configuration, Target, load_configuration, store_microphone
 from gangolf_audio.display import Display
 from gangolf_audio.engine import load_engine
 from gangolf_audio.errors import ToolError
@@ -17,9 +17,9 @@ from gangolf_audio.hidden_input import hidden_input
 from gangolf_audio.live import Live
 from gangolf_audio.login import log_in
 from gangolf_audio.measurement import measure
-from gangolf_audio.microphone import load_sounddevice
 from gangolf_audio.models import HUGGING_FACE, MODELS, SPEECH_CHECK, ModelStore
 from gangolf_audio.sender import Sender
+from gangolf_audio.sources import find_source, list_sources
 from gangolf_audio.transcriber import Transcriber
 from gangolf_audio.x11_keys import X11Keys
 
@@ -34,6 +34,8 @@ def main() -> None:
         display.configuration(path)
         if arguments.command == "transcribe":
             _transcribe_folder(arguments.folder, arguments.model or configuration.model, configuration, display)
+        elif arguments.command == "microphone":
+            _choose_microphone(path, display)
         elif arguments.command == "compare":
             _compare(configuration, display)
         elif arguments.command == "measure":
@@ -58,6 +60,7 @@ def _parse() -> argparse.Namespace:
     transcribe = commands.add_parser("transcribe", help="transcribe every WAV file of a folder")
     transcribe.add_argument("folder", type=Path)
     transcribe.add_argument("--model", choices=MODELS)
+    commands.add_parser("microphone", help="list the microphones and choose one")
     commands.add_parser("compare", help="count the word errors of all models over the kept recordings")
     commands.add_parser("measure", help="measure the waiting times of the model with silence and write them to a file")
     commands.add_parser("setup", help="ask for the API keys of all targets, check and store them")
@@ -69,7 +72,7 @@ def _parse() -> argparse.Namespace:
 
 def _listen(configuration: Configuration, display: Display) -> None:
     keys = X11Keys(configuration.targets)
-    load_sounddevice()
+    find_source(configuration.microphone)
     transcriber, _ = _load(configuration.model, configuration, display)
     api_keys = _api_keys()
     for target in configuration.targets:
@@ -78,6 +81,21 @@ def _listen(configuration: Configuration, display: Display) -> None:
     sender = Sender(api_keys, _data_folder() / "unsent", display)
     display.waiting(len(sender.waiting()))
     Live(configuration, transcriber, sender, display, _data_folder() / "recordings").run(keys)
+
+
+def _choose_microphone(path: Path, display: Display) -> None:
+    sources = list_sources()
+    display.microphones([source.label for source in sources])
+    answer = input("Number of the microphone (Enter alone changes nothing): ").strip()
+    if not answer:
+        return
+    numbered = {str(number): source for number, source in enumerate(sources, 1)}
+    if answer not in numbered:
+        raise ToolError(f"{answer} is not a number of this list, nothing was changed")
+    source = numbered[answer]
+    same = [other for other in sources if other.description == source.description]
+    store_microphone(path, source.name if len(same) > 1 else source.description)
+    display.microphone_stored(source.label)
 
 
 def _log_in(targets: list[Target], display: Display) -> None:

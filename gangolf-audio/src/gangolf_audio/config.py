@@ -1,5 +1,6 @@
 """The configuration file."""
 
+import json
 import re
 import tomllib
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
 KIND_SETTINGS = {"divoid": {"recipient": int, "subject": str}, "gangolf": {}}
 ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(/[\w.~%/-]*)?", re.ASCII)
 LAST_PORT = 65_535
+MICROPHONE_SETTING = re.compile(r"^[ \t]*microphone[ \t]*=.*$", re.MULTILINE)
 
 DEFAULT_CONFIGURATION = """\
 model = "cohere-transcribe-2.0"
@@ -113,6 +115,14 @@ def _is_correction(heard: str, name: object) -> bool:
     except re.error:
         return False
     return heard != "" and isinstance(name, str)
+
+
+def store_microphone(path: Path, name: str) -> None:
+    """Change the microphone in the configuration file and keep everything else."""
+    setting = f"microphone = {json.dumps(name, ensure_ascii=False)}"
+    written = path.read_text(encoding="utf-8")
+    changed, count = MICROPHONE_SETTING.subn(lambda _: setting, written, count=1)
+    path.write_text(changed if count else f"{setting}\n{written}", encoding="utf-8")
 
 
 def _targets(path: Path, tables: list[dict], defaults: list[dict]) -> list[Target]:

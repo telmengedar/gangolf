@@ -2,12 +2,12 @@
 
 Hold a key, speak, release: the text appears in the terminal and is sent to the target of the key. F8 is Selene, F9 is Gangolf. The speech is transcribed on this laptop, only the text leaves it.
 
-It runs on Linux with an X11 session, which is the usual session of Linux Mint.
+It runs on Linux with an X11 session and the sound system PipeWire, which is what Linux Mint 22 uses.
 
 ## Install once
 
 ```
-sudo apt install curl libportaudio2
+sudo apt install curl
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
@@ -59,6 +59,24 @@ uv run --project gangolf-audio gangolf-audio login Selene
 
 The keys are in `~/.config/gangolf-audio/api-keys.json`, which only your user can read. The tool never shows them.
 
+## Choose the microphone once
+
+```
+uv run --project gangolf-audio gangolf-audio microphone
+```
+
+It lists the microphones by name and asks for a number. The names are an example:
+
+```
+1  Built-in Audio Analog Stereo
+2  SC450USB Mono
+3  Voice Effects (effect or virtual, no microphone)
+Number of the microphone (Enter alone changes nothing): 2
+Microphone stored: SC450USB Mono. The next start uses it
+```
+
+The effect chain is in the list too, marked as an effect. Effects such as a compressor or a noise gate are made for listeners. In a first comparison `qwen3-asr-1.7b` and `whisper-large-v3-turbo` understood more words without them: with these two models, choose the raw microphone here and use the effect chain only for OBS. `cohere-transcribe-2.0` understood about as many words with them, so it can use either. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
+
 ## Start
 
 From the checkout of the repository:
@@ -71,10 +89,11 @@ The first start downloads Python packages and the speech model (1.4 GB). Later s
 
 Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time, and a line such as `Prepared 3 of 7` shows each length that is done. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
 
-It works when these two lines appear, with your graphics card and your numbers:
+It works when these lines appear, with your graphics card, your numbers and your microphone:
 
 ```
 Model cohere-transcribe-2.0 on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 6.0 GB before loading, 4.5 GB after
+Microphone: SC450USB Mono
 Ready. Hold F8 for Selene, F9 for Gangolf. Ctrl+C ends.
 ```
 
@@ -134,7 +153,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off, and `corrections` too |
 | `corrections` | eight spellings | misheard names and the right ones, see below |
-| `microphone` | empty: the system default | a part of the device name. Read the note on OBS below first |
+| `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
@@ -143,6 +162,8 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 **F8 and F9 are debugger keys in many editors.** While the tool runs, it takes its keys away from every other program. If you need them in the editor, set other keys under `targets`, for example `key = "Pause"`. While you hold one of the keys, no other program receives any typing.
 
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
+
+A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared.
 
 **Names.** `qwen3-asr-1.7b` and `whisper-large-v3-turbo` take `names` as a hint. `cohere-transcribe-2.0` takes no hints, so the tool corrects its text afterwards: it replaces the misheard spellings listed in `corrections`, and only by a name that is in `names`. Upper and lower case count. These are the defaults:
 
@@ -169,17 +190,24 @@ Each left side is a regular expression for whole words. Four of them are also re
 
 The model does not always mishear a name in the same way, so this list grows with use. To change it, edit the table `[corrections]` in the settings file. A file written by an earlier version has no such table and uses the defaults: put the whole table above, with your changes, at its end.
 
-**With `qwen3-asr-1.7b` or `whisper-large-v3-turbo`, give the tool the raw microphone, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and these two models understood more words without them. `cohere-transcribe-2.0` understood about as many words with them, so it can use either. To use the raw microphone, choose it as the input device in the sound settings of Linux Mint, and the output of the effect chain as the source in OBS.
+## When the microphone does not work
 
-**Leave `microphone` empty if OBS uses the same microphone.** A device name usually opens the hardware directly, and then only one program can use it: either the tool stops with `the microphone does not open`, or OBS gets no sound from it. To use a certain microphone in both, choose it as the input device in the sound settings of Linux Mint and keep the setting empty.
+The tool keeps trying to open a microphone it has lost, and continues by itself once it is back.
+
+| Text | Check |
+|---|---|
+| `no connected microphone has the name …` | Plug it in, or choose another one with the command `microphone` |
+| `… gives no sound` | Another program uses the device alone. In OBS the source must be `Audio Input Capture (PulseAudio)` or a PipeWire one, not `ALSA`. The same holds for the effect chain |
+
+The tool keeps the microphone open while it runs, so that the first word is not cut off. Only the last 0.3 seconds are held in memory until you press a key.
 
 ## Compare the models
 
 This counts the wrong words of every model, with the raw microphone and with the effect chain apart.
 
 1. Write a text of a few points into `~/.local/share/gangolf-audio/reference.txt`, one line for each point.
-2. Set `keep_recordings = true` and start the tool.
-3. Choose the effect chain as the input device and read all points, one recording for each. Then choose the raw microphone and read all points again. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
+2. Set `keep_recordings = true`.
+3. Choose the effect chain with the command `microphone`, start the tool, read all points, one recording for each, and end the tool with Ctrl+C. Then choose the raw microphone with the same command, start the tool again and read all points again. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
 4. End the tool with Ctrl+C and run:
 
 ```
