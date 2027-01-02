@@ -126,7 +126,7 @@ def _load(model: str, configuration: Configuration, display: Display) -> tuple[T
     speech_check, speech_model = _fetch(model, display)
     display.loading(model)
     hints = _hints(model, configuration)
-    engine = load_engine(speech_check, speech_model, hints, configuration.language)
+    engine = load_engine(speech_check, speech_model, hints, configuration.language, display.prepared)
     display.model(model, engine.device)
     corrections = {}
     if not MODELS[model].takes_names:

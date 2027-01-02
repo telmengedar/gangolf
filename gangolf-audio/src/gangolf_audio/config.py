@@ -28,6 +28,7 @@ Gengolf = "Gangolf"
 GangGov = "Gangolf"
 Gangov = "Gangolf"
 'Gang of(?! (Four|Six|Eight|[^A-Z]))' = "Gangolf"
+'Game of(?= Audio)' = "Gangolf"
 'Celine(?! [A-Z])' = "Selene"
 
 [[targets]]

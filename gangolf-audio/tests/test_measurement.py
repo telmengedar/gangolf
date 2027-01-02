@@ -17,13 +17,25 @@ def run(monkeypatch: pytest.MonkeyPatch, report: Path, names: list[str]) -> None
 
 
 def test_measure_when_a_gpu_exists_writes_the_times_of_three_starts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("TEST_GPU", "1")
     report = tmp_path / "measurement.txt"
 
     run(monkeypatch, report, NAMES)
 
+    prepared = [f"Prepared {done} of 7" for done in range(1, 8)]
+    pause = "Pause of 0 s, then one more time is measured"
+    assert capfd.readouterr().out.splitlines() == [
+        "Measuring: without preparation, empty shader cache",
+        pause,
+        "Measuring: start of the tool, empty shader cache",
+        *prepared,
+        pause,
+        "Measuring: start of the tool, filled shader cache",
+        *prepared,
+        pause,
+    ]
     head, *starts = report.read_text().split("\n\n")
     assert "speech.gguf, 2 names, language auto" in head
     assert [start.splitlines()[0] for start in starts] == [

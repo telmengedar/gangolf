@@ -69,7 +69,7 @@ uv run --project gangolf-audio gangolf-audio
 
 The first start downloads Python packages and the speech model (1.4 GB). Later starts use the files on disk.
 
-Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
+Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time, and a line such as `Prepared 3 of 7` shows each length that is done. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
 
 It works when these two lines appear, with your graphics card and your numbers:
 
@@ -133,7 +133,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `model` | `cohere-transcribe-2.0` | it had the fewest word errors in a first comparison, with one German speaker. Or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `qwen3-asr-1.7b` (1.7 GB) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off, and `corrections` too |
-| `corrections` | seven spellings | misheard names and the right ones, see below |
+| `corrections` | eight spellings | misheard names and the right ones, see below |
 | `microphone` | empty: the system default | a part of the device name. Read the note on OBS below first |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
@@ -154,18 +154,20 @@ Gengolf = "Gangolf"
 GangGov = "Gangolf"
 Gangov = "Gangolf"
 'Gang of(?! (Four|Six|Eight|[^A-Z]))' = "Gangolf"
+'Game of(?= Audio)' = "Gangolf"
 'Celine(?! [A-Z])' = "Selene"
 ```
 
-Each left side is a regular expression for whole words. Three of them are also real words, and stay as heard in these places:
+Each left side is a regular expression for whole words. Four of them are also real words, and stay as heard in these places:
 
 | Heard | Stays as heard | Becomes the name |
 |---|---|---|
 | `devoid` | before `of`: `devoid of sense` | everywhere else |
 | `Gang of` | in lower case, before `Four`, `Six` or `Eight`, and before a small letter or a number | before another capital letter or a punctuation mark: `Gang of Audio` |
+| `Game of` | everywhere else: `Game of Chess` | before `Audio` |
 | `Celine` | before a capital letter: `Celine Dion` | everywhere else, **also if you mean a person called Celine** |
 
-To change the list, put the whole table, with your changes, at the end of the settings file. It replaces the default one.
+The model does not always mishear a name in the same way, so this list grows with use. To change it, edit the table `[corrections]` in the settings file. A file written by an earlier version has no such table and uses the defaults: put the whole table above, with your changes, at its end.
 
 **With `qwen3-asr-1.7b` or `whisper-large-v3-turbo`, give the tool the raw microphone, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and these two models understood more words without them. `cohere-transcribe-2.0` understood about as many words with them, so it can use either. To use the raw microphone, choose it as the input device in the sound settings of Linux Mint, and the output of the effect chain as the source in OBS.
 

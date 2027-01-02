@@ -3,6 +3,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -267,7 +268,8 @@ def test_main_when_a_model_is_loaded_prepares_it_with_the_settings_and_says_that
     (tmp_path / "line.wav").touch()
     prepared = []
 
-    def refuse(_: Path, __: Path, names: list[str], language: str) -> None:
+    def refuse(_: Path, __: Path, names: list[str], language: str, progress: Callable[[int, int], None]) -> None:
+        progress(3, 7)
         prepared.append((names, language))
         raise TranscribeError("no engine in this test")
 
@@ -277,7 +279,9 @@ def test_main_when_a_model_is_loaded_prepares_it_with_the_settings_and_says_that
         run(monkeypatch, tmp_path, "transcribe", str(tmp_path))
 
     assert prepared == [(hints, "de")]
-    assert f"Loading {model}. The first start" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert f"Loading {model}. The first start" in shown
+    assert "\nPrepared 3 of 7\n" in shown
 
 
 def test_main_when_compare_is_given_runs_all_models_and_corrects_names_only_for_cohere(
@@ -290,7 +294,7 @@ def test_main_when_compare_is_given_runs_all_models_and_corrects_names_only_for_
     for file in (SPEECH_CHECK, *MODELS.values()):
         (data / "models" / file.name).touch()
 
-    def load_engine(speech_check: Path, model: Path, names: list[str], language: str) -> Engine:
+    def load_engine(speech_check: Path, model: Path, names: list[str], language: str, _: object) -> Engine:
         check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
         session = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(text="Gangolf opens Devoid now", language="en"))
         return Engine(check, session, f"a card with {model.name}")
@@ -332,7 +336,7 @@ def test_main_when_transcribe_is_given_corrects_names_only_for_a_model_that_take
         given.append(vocabulary)
         return SimpleNamespace(text="Gangolf opens Devoid", language="en")
 
-    def load_engine(speech_check: Path, model: Path, hints: list[str], language: str) -> Engine:
+    def load_engine(speech_check: Path, model: Path, hints: list[str], language: str, _: object) -> Engine:
         check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
         return Engine(check, SimpleNamespace(run=recognise), "a card")
 

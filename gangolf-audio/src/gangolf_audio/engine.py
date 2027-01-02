@@ -1,6 +1,7 @@
 """The speech engine on the best device."""
 
 import ctypes
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,11 +23,14 @@ VULKAN_LIBRARY = "libvulkan.so.1"
 class PreparedSession:
     """A session that fills recordings up with silence to a few lengths, which it runs once at the start."""
 
-    def __init__(self, session: Session, names: list[str], language: str | None) -> None:
+    def __init__(
+        self, session: Session, names: list[str], language: str | None, progress: Callable[[int, int], None]
+    ) -> None:
         self._session = session
         try:
-            for seconds in PREPARED_SECONDS:
+            for done, seconds in enumerate(PREPARED_SECONDS, 1):
                 self._prepare(seconds, names, language)
+                progress(done, len(PREPARED_SECONDS))
         except TranscribeError:
             self._prepare(PREPARED_SECONDS[0], names, language)
 
@@ -57,7 +61,9 @@ def choose_gpu(devices: list[BackendDevice]) -> BackendDevice | None:
     return next((device for device in devices if device.device_type == "gpu"), None)
 
 
-def load_engine(speech_check: Path, model: Path, names: list[str], language: str) -> Engine:
+def load_engine(
+    speech_check: Path, model: Path, names: list[str], language: str, progress: Callable[[int, int], None]
+) -> Engine:
     """Load the speech check on the CPU and the model on the separate GPU, else on the CPU."""
     transcribe_cpp.set_log_callback(None)
     check = Model(speech_check, backend="cpu").vad_session()
@@ -65,7 +71,7 @@ def load_engine(speech_check: Path, model: Path, names: list[str], language: str
     if gpu is None:
         return Engine(check, _open_on_cpu(model), f"the CPU ({_missing_gpu_reason()})")
     try:
-        session, free = _prepare_on_gpu(model, gpu, names, forced_language(language))
+        session, free = _prepare_on_gpu(model, gpu, names, forced_language(language), progress)
     except TranscribeError as error:
         return Engine(check, _open_on_cpu(model), f"the CPU (loading on {gpu.description} failed: {error})")
     memory = f"{gpu.memory_free / GIGABYTE:.1f} GB before loading, {free / GIGABYTE:.1f} GB after"
@@ -85,8 +91,12 @@ def _open_on_cpu(path: Path) -> Session:
 
 
 def _prepare_on_gpu(
-    path: Path, gpu: BackendDevice, names: list[str], language: str | None
+    path: Path,
+    gpu: BackendDevice,
+    names: list[str],
+    language: str | None,
+    progress: Callable[[int, int], None],
 ) -> tuple[PreparedSession, int]:
     model = Model(path, device=gpu)
-    session = PreparedSession(model.session(n_ctx=CONTEXT_TOKENS), names, language)
+    session = PreparedSession(model.session(n_ctx=CONTEXT_TOKENS), names, language, progress)
     return session, model.device.memory_free

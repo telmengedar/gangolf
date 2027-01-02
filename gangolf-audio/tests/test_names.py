@@ -56,6 +56,8 @@ def test_contains_name_when_given_text_matches_whole_words(text: str, expected: 
         ("Gang of Audio is open, Gang of.", "Gangolf Audio is open, Gangolf."),
         ("A gang of Romans, Gang of thieves, Gang of 16", "A gang of Romans, Gang of thieves, Gang of 16"),
         ("The Gang of Four and the Gang of Eight", "The Gang of Four and the Gang of Eight"),
+        ("Game of Audio, Game of Audio Compare", "Gangolf Audio, Gangolf Audio Compare"),
+        ("Game of Thrones, a game of Audio, Game of chess", "Game of Thrones, a game of Audio, Game of chess"),
         ("Celine reads it. Ask Celine", "Selene reads it. Ask Selene"),
         ("Celine Dion sings", "Celine Dion sings"),
         ("Devoids, Gangovs and McCeline", "Devoids, Gangovs and McCeline"),
