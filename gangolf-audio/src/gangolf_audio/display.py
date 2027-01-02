@@ -23,6 +23,10 @@ class Display:
         """Say that the model is being loaded and prepared."""
         self._line(f"Loading {name}. The first start on a graphics card can take a few minutes")
 
+    def prepared(self, done: int, lengths: int) -> None:
+        """Say how many recording lengths the model is prepared for."""
+        self._line(f"Prepared {done} of {lengths}")
+
     def model(self, name: str, device: str) -> None:
         """Name the loaded model and its device."""
         self._line(f"Model {name} on {device}")
@@ -127,6 +131,10 @@ class Display:
     def measuring(self, title: str) -> None:
         """Name the part of the measurement that is running."""
         self._line(f"Measuring: {title}")
+
+    def pausing(self, seconds: float) -> None:
+        """Say that the measurement waits on purpose."""
+        self._line(f"Pause of {seconds} s, then one more time is measured")
 
     def measuring_ended_early(self, title: str) -> None:
         """Say that a part of the measurement did not reach its end."""

@@ -135,17 +135,28 @@ def _compare(configuration: Configuration, display: Display) -> None:
 
 def _measure(configuration: Configuration, display: Display) -> None:
     report = _data_folder() / "measurement.txt"
-    measure(*_fetch(configuration.model, display), configuration.names, configuration.language, report, display)
+    hints = _hints(configuration.model, configuration)
+    measure(*_fetch(configuration.model, display), hints, configuration.language, report, display)
     display.measured(report)
 
 
 def _load(model: str, configuration: Configuration, display: Display) -> tuple[Transcriber, str]:
     speech_check, speech_model = _fetch(model, display)
     display.loading(model)
-    engine = load_engine(speech_check, speech_model, configuration.names, configuration.language)
+    hints = _hints(model, configuration)
+    engine = load_engine(speech_check, speech_model, hints, configuration.language, display.prepared)
     display.model(model, engine.device)
-    transcriber = Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
+    corrections = {}
+    if not MODELS[model].takes_names:
+        corrections = {
+            heard: name for heard, name in configuration.corrections.items() if name in configuration.names
+        }
+    transcriber = Transcriber(engine.speech_check, engine.session, hints, corrections, configuration.language)
     return transcriber, engine.device
+
+
+def _hints(model: str, configuration: Configuration) -> list[str]:
+    return configuration.names if MODELS[model].takes_names else []
 
 
 def _fetch(model: str, display: Display) -> tuple[Path, Path]:

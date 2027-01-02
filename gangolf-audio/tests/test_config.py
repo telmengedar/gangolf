@@ -4,6 +4,7 @@ import pytest
 
 from gangolf_audio.config import Target, load_configuration, store_microphone
 from gangolf_audio.errors import ToolError
+from gangolf_audio.names import correct_names
 
 GANGOLF = '[[targets]]\nname = "A"\nkey = "F7"\nkind = "gangolf"\naddress = "http://a:1/api"\n'
 
@@ -15,12 +16,23 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
 
     assert path.exists()
     assert load_configuration(path) == configuration
-    assert configuration.model == "qwen3-asr-1.7b"
+    assert configuration.model == "cohere-transcribe-2.0"
+    assert configuration.corrections["Gengolf"] == "Gangolf"
     assert configuration.keep_recordings is False
     assert configuration.targets == [
         Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),
         Target("Gangolf", "F9", "gangolf", "http://gangolf:8092/api"),
     ]
+
+
+def test_load_configuration_when_written_before_corrections_keeps_its_model_and_gets_them(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('model = "whisper-large-v3-turbo"\nnames = ["DiVoid"]\n')
+
+    configuration = load_configuration(path)
+
+    assert (configuration.model, configuration.names) == ("whisper-large-v3-turbo", ["DiVoid"])
+    assert configuration.corrections["Gengolf"] == "Gangolf"
 
 
 def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tmp_path: Path) -> None:
@@ -45,6 +57,16 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ('model = "other"', "model must be one of qwen3-asr-1.7b, whisper-large-v3-turbo, cohere-transcribe-2.0"),
         ('language = "fr"', "language must be one of auto, de, en"),
         ("names = [1]", "names must be a list of texts"),
+        ("corrections = []", "corrections must look like the default"),
+        ("corrections = { Devoid = 1 }", "corrections must be pairs of a regular expression and a name"),
+        ('corrections = { "" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
+        ('corrections = { "(" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { '(?i)devoid' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { '(?x)devoid' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a)|(?:b' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'x*' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a|' = 'DiVoid' }", "corrections must be pairs of a regular expression and a name"),
+        ("corrections = { 'a{99999999999}' = 'DiVoid' }", "corrections must be pairs of a regular expression"),
         ("targets = []", "targets must have at least one target"),
         ("targets = [1]", "targets must look like the default ones"),
         ('[[targets]]\nname = "A"\nkey = "F8"', "the kind of a target must be one of divoid, gangolf"),
@@ -73,6 +95,13 @@ def test_load_configuration_when_a_setting_is_wrong_names_it(written: str, messa
 
     with pytest.raises(ToolError, match=message):
         load_configuration(path)
+
+
+def test_load_configuration_when_a_spelling_ignores_case_inside_a_group_accepts_it(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("corrections = { '(?i:devoid)' = 'DiVoid' }")
+
+    assert correct_names("DEVOID devoid", load_configuration(path).corrections) == "DiVoid DiVoid"
 
 
 def test_load_configuration_when_an_address_holds_a_password_does_not_repeat_it(tmp_path: Path) -> None:

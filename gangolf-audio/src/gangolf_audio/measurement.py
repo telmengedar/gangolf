@@ -7,6 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +21,7 @@ from gangolf_audio.config import forced_language
 from gangolf_audio.display import Display
 from gangolf_audio.engine import CONTEXT_TOKENS, Engine, choose_gpu, load_engine
 from gangolf_audio.errors import ToolError
+from gangolf_audio.names import vocabularies
 
 RECORDING_SECONDS = (2, 3.14, 4, 4.9, 6, 8.02, 9, 13, 17.94, 30)
 PAUSE_SECONDS = 60
@@ -40,16 +42,17 @@ def measure(
     driver = DRIVER.read_text(encoding="utf-8").splitlines()[0] if DRIVER.exists() else "no NVIDIA driver"
     engine = f"Engine {version('transcribe-cpp')}, {model.name}, {len(names)} names, language {language}"
     report.write_text(f"{engine}\n{driver}\n", encoding="utf-8")
+    prepare = partial(load_engine, progress=display.prepared)
     with TemporaryDirectory() as first_cache, TemporaryDirectory() as second_cache:
         for title, start, cache in (
             ("without preparation, empty shader cache", _load_unprepared, first_cache),
-            ("start of the tool, empty shader cache", load_engine, second_cache),
-            ("start of the tool, filled shader cache", load_engine, second_cache),
+            ("start of the tool, empty shader cache", prepare, second_cache),
+            ("start of the tool, filled shader cache", prepare, second_cache),
         ):
             display.measuring(title)
             os.environ[CACHE_SETTING] = cache
             _add(report, f"\n{title}")
-            arguments = (start, speech_check, model, names, language, report, pause_seconds)
+            arguments = (start, speech_check, model, names, language, report, display, pause_seconds)
             with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as process:
                 try:
                     process.submit(_measure_start, *arguments).result()
@@ -83,6 +86,7 @@ def _measure_start(
     names: list[str],
     language: str,
     report: Path,
+    display: Display,
     pause_seconds: float,
 ) -> None:
     started = time.monotonic()
@@ -92,12 +96,13 @@ def _measure_start(
     def line(seconds: float) -> str:
         samples = numpy.zeros(round(seconds * MODEL_RATE), numpy.float32)
         began = time.monotonic()
-        for vocabulary in (names, []):
+        for vocabulary in vocabularies(names):
             with suppress(OutputTruncated):
                 engine.session.run(samples, language=forced_language(language), vocabulary=vocabulary)
         return f"{time.monotonic() - began:.1f} s"
 
     for seconds in RECORDING_SECONDS:
         _add(report, f"{seconds} s of audio: first {line(seconds)}, again {line(seconds)}")
+    display.pausing(pause_seconds)
     time.sleep(pause_seconds)
     _add(report, f"after a pause of {pause_seconds} s: {line(RECORDING_SECONDS[0])}")

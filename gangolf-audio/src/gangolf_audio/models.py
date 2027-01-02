@@ -25,6 +25,7 @@ class ModelFile:
     name: str
     size: int
     sha256: str
+    takes_names: bool = False
 
 
 MODELS = {
@@ -34,6 +35,7 @@ MODELS = {
         "Qwen3-ASR-1.7B-Q6_K.gguf",
         1_692_554_208,
         "c75a961b7134a6c952d89797865cb0d0376876185aee04ef6d12c31c2952e4e1",
+        takes_names=True,
     ),
     "whisper-large-v3-turbo": ModelFile(
         "handy-computer/whisper-large-v3-turbo-gguf",
@@ -41,6 +43,7 @@ MODELS = {
         "whisper-large-v3-turbo-Q8_0.gguf",
         886_381_728,
         "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
+        takes_names=True,
     ),
     "cohere-transcribe-2.0": ModelFile(
         "handy-computer/cohere-transcribe-2.0-gguf",

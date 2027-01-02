@@ -8,6 +8,7 @@ from pathlib import Path
 
 from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
+from gangolf_audio.names import misheard
 
 LANGUAGES = ("auto", "de", "en")
 TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
@@ -17,11 +18,22 @@ LAST_PORT = 65_535
 MICROPHONE_SETTING = re.compile(r"^[ \t]*microphone[ \t]*=.*$", re.MULTILINE)
 
 DEFAULT_CONFIGURATION = """\
-model = "qwen3-asr-1.7b"
+model = "cohere-transcribe-2.0"
 language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
 keep_recordings = false
+
+[corrections]
+'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
+'devoid(?= [0-9])' = "DiVoid"
+DevOrd = "DiVoid"
+Gengolf = "Gangolf"
+GangGov = "Gangolf"
+Gangov = "Gangolf"
+'Gang of(?= Audio\\b|[,.!?](?!\\.))' = "Gangolf"
+'Game of(?= Audio\\b)' = "Gangolf"
+'Celine(?![- ]([^a-zäöü0-9]|(de|di|la|le|van|von) ))' = "Selene"
 
 [[targets]]
 name = "Selene"
@@ -58,6 +70,7 @@ class Configuration:
     model: str
     language: str
     names: list[str]
+    corrections: dict[str, str]
     microphone: str
     keep_recordings: bool
     targets: list[Target]
@@ -93,7 +106,17 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: language must be one of {', '.join(LANGUAGES)}")
     if not all(isinstance(name, str) for name in settings["names"]):
         raise ToolError(f"{path}: names must be a list of texts")
+    if not all(_is_correction(heard, name) for heard, name in settings["corrections"].items()):
+        raise ToolError(f"{path}: corrections must be pairs of a regular expression and a name")
     return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
+
+
+def _is_correction(heard: str, name: object) -> bool:
+    try:
+        pattern = misheard(heard)
+    except (re.error, OverflowError):
+        return False
+    return isinstance(name, str) and not pattern.fullmatch("")
 
 
 def store_microphone(path: Path, name: str) -> None:

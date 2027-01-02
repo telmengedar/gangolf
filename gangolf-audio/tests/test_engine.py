@@ -13,6 +13,10 @@ NAMES = ["Gangolf"]
 SECOND = 16_000
 
 
+def ignore(done: int, lengths: int) -> None:
+    """Take no progress."""
+
+
 def device(description: str, device_type: str, free: int = 0) -> BackendDevice:
     return BackendDevice(description, description, "vulkan", device_type, None, free, free)
 
@@ -94,7 +98,7 @@ def test_load_engine_when_only_a_built_in_gpu_exists_uses_the_cpu(monkeypatch: p
     install(monkeypatch, [INTEL, CPU], FakeModel)
     monkeypatch.setattr(ctypes, "CDLL", lambda name: None)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     assert loaded.session.place == "cpu"
     assert loaded.session.context == 4096
@@ -108,7 +112,7 @@ def test_load_engine_when_the_vulkan_library_is_missing_names_the_package(monkey
     install(monkeypatch, [CPU], FakeModel)
     monkeypatch.setattr(ctypes, "CDLL", refuse)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     assert loaded.session.place == "cpu"
     assert loaded.device == "the CPU (the Vulkan library libvulkan.so.1 is missing, install the package libvulkan1)"
@@ -117,7 +121,7 @@ def test_load_engine_when_the_vulkan_library_is_missing_names_the_package(monkey
 def test_load_engine_when_a_separate_gpu_exists_uses_it_and_names_the_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     models = install(monkeypatch, [INTEL, NVIDIA, CPU], FakeModel)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     speech_check, gpu_model = models.created
     assert gpu_model.place is NVIDIA
@@ -129,7 +133,7 @@ def test_load_engine_when_a_separate_gpu_exists_uses_it_and_names_the_memory(mon
 def test_load_engine_when_the_gpu_fails_uses_the_cpu_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
     install(monkeypatch, [NVIDIA, CPU], FullGpuModel)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     assert loaded.session.place == "cpu"
     assert loaded.device == "the CPU (loading on NVIDIA RTX 4050 failed: out of memory)"
@@ -140,7 +144,7 @@ def test_load_engine_when_only_long_recordings_find_no_memory_stays_on_the_gpu(
 ) -> None:
     models = install(monkeypatch, [NVIDIA, CPU], SmallGpuModel)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     assert models.created[1].runs[-2:] == [(5 * SECOND, True, None), (5 * SECOND, False, None)]
     assert loaded.device.startswith("NVIDIA RTX 4050, free video memory")
@@ -149,10 +153,32 @@ def test_load_engine_when_only_long_recordings_find_no_memory_stays_on_the_gpu(
 def test_load_engine_when_silence_gives_a_text_without_an_end_stays_on_the_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     models = install(monkeypatch, [NVIDIA, CPU], EndlessModel)
 
-    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto")
+    loaded = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore)
 
     assert models.created[1].runs
     assert loaded.device.startswith("NVIDIA RTX 4050, free video memory")
+
+
+def test_load_engine_when_there_are_no_names_prepares_each_length_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = install(monkeypatch, [NVIDIA, CPU], FakeModel)
+
+    load_engine(Path("check"), Path("model"), [], "auto", ignore)
+
+    assert models.created[1].runs == [
+        (seconds * SECOND, False, None) for seconds in (5, 10, 20, 30, 60, 90, 120)
+    ]
+
+
+def test_load_engine_when_a_length_is_prepared_reports_it_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = install(monkeypatch, [NVIDIA, CPU], FakeModel)
+    steps = []
+
+    def report(done: int, lengths: int) -> None:
+        steps.append((done, lengths, len(models.created[1].runs)))
+
+    load_engine(Path("check"), Path("model"), NAMES, "auto", report)
+
+    assert steps == [(done, 7, 2 * done) for done in range(1, 8)]
 
 
 @pytest.mark.parametrize("language", ["auto", "de"])
@@ -163,7 +189,7 @@ def test_run_when_the_model_is_on_the_gpu_uses_only_lengths_that_ran_before(
     seconds: float, filled: int, language: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     models = install(monkeypatch, [NVIDIA, CPU], FakeModel)
-    session = load_engine(Path("check"), Path("model"), NAMES, language).session
+    session = load_engine(Path("check"), Path("model"), NAMES, language, ignore).session
     gpu_model = models.created[1]
     prepared = set(gpu_model.runs)
     gpu_model.runs.clear()
@@ -183,13 +209,13 @@ def test_run_when_a_recording_is_longer_than_every_prepared_length_keeps_it_whol
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     install(monkeypatch, [NVIDIA, CPU], FakeModel)
-    session = load_engine(Path("check"), Path("model"), NAMES, "auto").session
+    session = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore).session
 
     assert len(session.run(numpy.ones(121 * SECOND, numpy.float32), vocabulary=NAMES)) == 121 * SECOND
 
 
 def test_run_when_the_model_is_on_the_cpu_adds_no_silence(monkeypatch: pytest.MonkeyPatch) -> None:
     install(monkeypatch, [INTEL, CPU], FakeModel)
-    session = load_engine(Path("check"), Path("model"), NAMES, "auto").session
+    session = load_engine(Path("check"), Path("model"), NAMES, "auto", ignore).session
 
     assert len(session.run(numpy.ones(SECOND, numpy.float32), vocabulary=NAMES)) == SECOND

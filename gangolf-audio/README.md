@@ -75,7 +75,7 @@ Number of the microphone (Enter alone changes nothing): 2
 Microphone stored: SC450USB Mono. The next start uses it
 ```
 
-The effect chain is in the list too, marked as an effect. Effects such as a compressor or a noise gate are made for listeners. In a first test the model understood more words without them; compare it with your model, see below. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
+The effect chain is in the list too, marked as an effect. Effects such as a compressor or a noise gate are made for listeners. In a first comparison `qwen3-asr-1.7b` and `whisper-large-v3-turbo` understood more words without them: with these two models, choose the raw microphone here and use the effect chain only for OBS. `cohere-transcribe-2.0` understood about as many words with them, so it can use either. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
 
 ## Start
 
@@ -85,14 +85,14 @@ From the checkout of the repository:
 uv run --project gangolf-audio gangolf-audio
 ```
 
-The first start downloads Python packages and the speech model (1.7 GB). Later starts use the files on disk.
+The first start downloads Python packages and the speech model (1.4 GB). Later starts use the files on disk.
 
-Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
+Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time, and a line such as `Prepared 3 of 7` shows each length that is done. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
 
 It works when these lines appear, with your graphics card, your numbers and your microphone:
 
 ```
-Model qwen3-asr-1.7b on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 5.5 GB before loading, 3.2 GB after
+Model cohere-transcribe-2.0 on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 6.0 GB before loading, 4.5 GB after
 Microphone: SC450USB Mono
 Ready. Hold F8 for Selene, F9 for Gangolf. Ctrl+C ends.
 ```
@@ -110,11 +110,11 @@ Then hold F8, speak and release:
 ```
 REC → Selene
 transcribing → Selene
-Selene: Can you open the second task? (en, 0.6 s)
+Selene: Can you open the second task? (language not reported, 0.5 s)
 Selene: sent
 ```
 
-The seconds are the time the transcription took. If there was no speech, nothing is sent.
+The seconds are the time the transcription took. `cohere-transcribe-2.0` does not report the language, the two other models do. If there was no speech, nothing is sent.
 
 ## When lines take long
 
@@ -145,13 +145,14 @@ To drop a line instead, delete its file.
 
 ## Settings
 
-The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A change takes effect at the next start.
+The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A change takes effect at the next start. A file written by an earlier version keeps its model: to use the new default, set `model = "cohere-transcribe-2.0"` in it.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `model` | `qwen3-asr-1.7b` | or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `cohere-transcribe-2.0` (1.4 GB, does not use `names`) |
+| `model` | `cohere-transcribe-2.0` | it had the fewest word errors in a first comparison, with one German speaker. Or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `qwen3-asr-1.7b` (1.7 GB) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
-| `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
+| `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off, and `corrections` too |
+| `corrections` | nine spellings | misheard names and the right ones, see below |
 | `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
@@ -163,6 +164,33 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
 
 A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared.
+
+**Names.** `qwen3-asr-1.7b` and `whisper-large-v3-turbo` take `names` as a hint. `cohere-transcribe-2.0` takes no hints, so the tool corrects its text afterwards: it replaces the misheard spellings listed in `corrections`, and only by a name that is in `names`. Upper and lower case count. These are the defaults:
+
+```
+[corrections]
+'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
+'devoid(?= [0-9])' = "DiVoid"
+DevOrd = "DiVoid"
+Gengolf = "Gangolf"
+GangGov = "Gangolf"
+Gangov = "Gangolf"
+'Gang of(?= Audio\b|[,.!?](?!\.))' = "Gangolf"
+'Game of(?= Audio\b)' = "Gangolf"
+'Celine(?![- ]([^a-zäöü0-9]|(de|di|la|le|van|von) ))' = "Selene"
+```
+
+Each left side is a regular expression for whole words. To ignore upper and lower case, write `(?i:devoid)`. Some of them are also real words. They become the name only in clear places, and in doubt the text stays as heard:
+
+| Heard | Stays as heard | Becomes the name |
+|---|---|---|
+| `Devoid` | before `of`: `Devoid of sense`, `Devoid, of course, of sense` | everywhere else |
+| `devoid` | everywhere else: `completely devoid.` | before a number: `devoid 17` |
+| `Gang of` | everywhere else: `Gang of Four` | before `Audio` and before one of `, . ! ?` |
+| `Game of` | everywhere else: `Game of Chess` | before `Audio` |
+| `Celine` | before a surname or a second name: `Celine Dion`, `Celine van Dam`, `Celine-Marie` | everywhere else, **also if you mean a person called Celine** |
+
+The model does not always mishear a name in the same way, so this list grows with use. To change it, edit the table `[corrections]` in the settings file. A file written by an earlier version has no such table and uses the defaults: put the whole table above, with your changes, at its end.
 
 ## When the microphone does not work
 
