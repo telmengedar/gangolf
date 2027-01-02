@@ -28,7 +28,6 @@ def test_list_sources_when_there_is_an_effect_chain_puts_it_last_and_marks_it(
         ("sc450", RAW),
         (RAW, RAW),
         ("SC450USB Voice Effects", EFFECT),
-        ("", BUILT_IN),
     ],
 )
 def test_find_source_when_the_name_fits_returns_it(
@@ -47,19 +46,22 @@ def test_find_source_when_an_effect_has_the_same_description_returns_the_microph
     assert find_source("Desk").name == RAW
 
 
-@pytest.mark.parametrize("default", [EFFECT, "speakers"])
-def test_find_source_when_the_default_is_no_microphone_asks_for_a_choice(
-    default: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("wanted", ["", "pipewire", "default"])
+@pytest.mark.parametrize(
+    ("objects", "label"),
+    [
+        (laptop(RAW), "SC450USB Mono"),
+        (laptop(EFFECT), "SC450USB Voice Effects (effect or virtual, no microphone)"),
+        (laptop("speakers"), "default input of the system"),
+        ([], "default input of the system"),
+    ],
+)
+def test_find_source_when_the_system_default_is_wanted_names_it_whatever_it_is(
+    wanted: str, objects: list[dict], label: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    install(monkeypatch, tmp_path, laptop(default))
+    install(monkeypatch, tmp_path, objects)
 
-    with pytest.raises(ToolError) as refused:
-        find_source("")
-
-    assert str(refused.value) == (
-        "the default input of the system is not a microphone. There are: Built-in Audio Analog Stereo, SC450USB Mono. "
-        "Choose one with: uv run --project gangolf-audio gangolf-audio microphone"
-    )
+    assert find_source(wanted).label == label
 
 
 @pytest.mark.parametrize("wanted", ["SC450USB", "SC450USB: USB Audio (hw:2,0)", "SC450USB Mono"])
@@ -75,15 +77,15 @@ def test_find_source_when_only_the_effect_chain_is_left_does_not_take_it(
 def test_find_source_when_there_is_no_microphone_says_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     install(monkeypatch, tmp_path, [])
 
-    with pytest.raises(ToolError, match="no connected microphone has the name 'pipewire'. There are: none. Choose"):
-        find_source("pipewire")
+    with pytest.raises(ToolError, match="no connected microphone has the name 'Desk'. There are: none. Choose"):
+        find_source("Desk")
 
 
 def test_find_source_when_two_microphones_fit_lists_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     desks = [source(name, name, **{"device.id": 50}) for name in ("Desk left", "Desk right")]
     install(monkeypatch, tmp_path, desks)
 
-    with pytest.raises(ToolError, match="'desk' fits more than one microphone. There are: Desk left, Desk right. Choose"):
+    with pytest.raises(ToolError, match="'desk' fits more than one microphone. There are: Desk left, Desk right."):
         find_source("desk")
 
 

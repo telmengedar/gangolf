@@ -8,7 +8,7 @@ import numpy
 
 from gangolf_audio.audio import FULL_SCALE, SAMPLE_BYTES
 from gangolf_audio.errors import ToolError
-from gangolf_audio.sources import find_source
+from gangolf_audio.sources import SYSTEM_DEFAULT, find_source
 
 RATE = 48_000
 BLOCK_SAMPLES = 1024
@@ -22,17 +22,20 @@ class Microphone:
         source = find_source(wanted)
         self.name = source.label
         self._heard = heard
+        fixed = []
+        if wanted not in SYSTEM_DEFAULT:
+            fixed = [f"--target={source.name}", "--properties={ node.dont-reconnect = true }"]
         self._first_sound = Event()
         self._process = subprocess.Popen(
             [
                 "pw-record",
-                f"--target={source.name}",
+                *fixed,
                 f"--rate={RATE}",
                 "--channels=1",
                 "--format=s16",
                 f"--latency={BLOCK_SAMPLES}",
                 "--media-role=gangolf-audio",
-                "--properties={ node.dont-reconnect = true, application.name = gangolf-audio }",
+                "--properties={ application.name = gangolf-audio }",
                 "-",
             ],
             stdout=subprocess.PIPE,
@@ -42,7 +45,7 @@ class Microphone:
         if not self._first_sound.wait(FIRST_SOUND_SECONDS):
             self.close()
             raise ToolError(
-                f"{source.description} is connected but gives no sound. Another program may hold it alone: "
+                f"{source.description} gives no sound. Another program may hold it alone: "
                 "choose its PulseAudio or PipeWire input there instead of ALSA"
             )
 

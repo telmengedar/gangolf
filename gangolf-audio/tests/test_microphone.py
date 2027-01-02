@@ -37,6 +37,22 @@ def test_microphone_when_opened_reports_blocks_of_the_chosen_source(
     assert any("node.dont-reconnect = true" in argument for argument in given)
 
 
+@pytest.mark.parametrize("wanted", ["", "pipewire", "default"])
+def test_microphone_when_the_system_default_is_wanted_leaves_the_choice_to_pipewire(
+    wanted: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    arguments = install(monkeypatch, tmp_path, laptop(EFFECT), PLAY)
+
+    microphone = Microphone(wanted, lambda block: None)
+    microphone.close()
+
+    assert microphone.name == "SC450USB Voice Effects (effect or virtual, no microphone)"
+    given = arguments.read_text()
+    assert "--format=s16" in given
+    assert "--target" not in given
+    assert "dont-reconnect" not in given
+
+
 @pytest.mark.parametrize("recording", ["time.sleep(60)", "print('error text')"])
 def test_microphone_when_it_gives_no_sound_says_so_and_ends_the_recording(
     recording: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -46,7 +62,7 @@ def test_microphone_when_it_gives_no_sound_says_so_and_ends_the_recording(
         monkeypatch, tmp_path, laptop(EFFECT), f"open({str(started)!r}, 'w').write(str(os.getpid()))\n{recording}"
     )
 
-    with pytest.raises(ToolError, match="SC450USB Mono is connected but gives no sound. Another program may hold it"):
+    with pytest.raises(ToolError, match="SC450USB Mono gives no sound. Another program may hold it"):
         Microphone("SC450USB", lambda block: None)
 
     assert not Path("/proc", started.read_text()).exists()

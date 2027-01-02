@@ -9,6 +9,7 @@ from gangolf_audio.display import COMMAND
 from gangolf_audio.errors import ToolError
 
 ANSWER_SECONDS = 10
+SYSTEM_DEFAULT = ("", "pipewire", "default")
 PORTAUDIO_NAME = re.compile(r"(?P<card>.+): .* \(hw:\d+,\d+\)")
 
 
@@ -33,18 +34,16 @@ def list_sources() -> list[Source]:
 
 
 def find_source(wanted: str) -> Source:
-    """Return the source with the wanted name, or the system default if that is a microphone."""
+    """Return the source with the wanted name, or the default input of the system, whatever it is."""
     objects = _pipewire_objects()
     sources = _sources(objects)
+    if wanted in SYSTEM_DEFAULT:
+        default = _default_name(objects)
+        unknown = Source(default, "default input of the system", "", True)
+        return next((source for source in sources if source.name == default), unknown)
+
     microphones = [source for source in sources if source.is_microphone]
     choose = f"Choose one with: {COMMAND} microphone"
-    if not wanted:
-        default = _default_name(objects)
-        for source in microphones:
-            if source.name == default:
-                return source
-        raise ToolError(f"the default input of the system is not a microphone. {_listed(microphones)}. {choose}")
-
     portaudio_name = PORTAUDIO_NAME.fullmatch(wanted)
     text = (portaudio_name["card"] if portaudio_name else wanted).casefold()
     exact = [source for source in sources if text in (source.description.casefold(), source.name.casefold())]
@@ -91,9 +90,9 @@ def _sources(objects: list[dict]) -> list[Source]:
     return sorted(sources, key=lambda source: (not source.is_microphone, source.description))
 
 
-def _default_name(objects: list[dict]) -> str | None:
+def _default_name(objects: list[dict]) -> str:
     for item in objects:
         for entry in item.get("metadata", []):
             if entry["key"] == "default.audio.source":
                 return entry["value"]["name"]
-    return None
+    return ""

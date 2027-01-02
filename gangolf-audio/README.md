@@ -75,7 +75,7 @@ Number of the microphone (Enter alone changes nothing): 2
 Microphone stored: SC450USB Mono. The next start uses it
 ```
 
-**Choose the microphone itself, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and the model understood more words without them. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
+The effect chain is in the list too, marked as an effect. Effects such as a compressor or a noise gate are made for listeners. In a first test the model understood more words without them; compare it with your model, see below. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
 
 ## Start
 
@@ -140,7 +140,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `model` | `qwen3-asr-1.7b` | or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `cohere-transcribe-2.0` (1.4 GB, does not use `names`) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
-| `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. If it is empty and the system default is an effect chain, the tool stops and says so |
+| `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
@@ -150,7 +150,7 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
 
-A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared. `pipewire` or `default` no longer works: choose a microphone with the command above.
+A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared.
 
 ## When the microphone does not work
 
@@ -159,8 +159,7 @@ The tool keeps trying to open a microphone it has lost, and continues by itself 
 | Text | Check |
 |---|---|
 | `no connected microphone has the name …` | Plug it in, or choose another one with the command `microphone` |
-| `… is connected but gives no sound` | Another program uses the device alone. In OBS the source must be `Audio Input Capture (PulseAudio)` or a PipeWire one, not `ALSA`. The same holds for the effect chain |
-| `the default input of the system is not a microphone` | Choose one with the command `microphone` |
+| `… gives no sound` | Another program uses the device alone. In OBS the source must be `Audio Input Capture (PulseAudio)` or a PipeWire one, not `ALSA`. The same holds for the effect chain |
 
 The tool keeps the microphone open while it runs, so that the first word is not cut off. Only the last 0.3 seconds are held in memory until you press a key.
 
@@ -170,7 +169,7 @@ This counts the wrong words of every model, with the raw microphone and with the
 
 1. Write a text of a few points into `~/.local/share/gangolf-audio/reference.txt`, one line for each point.
 2. Set `keep_recordings = true`.
-3. Choose the effect chain with the command `microphone`, start the tool, read all points, one recording for each, and end the tool with Ctrl+C. Then choose the raw microphone with the same command, start the tool again and read all points again. The input device in the sound settings of Linux Mint does not matter here. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
+3. Choose the effect chain with the command `microphone`, start the tool, read all points, one recording for each, and end the tool with Ctrl+C. Then choose the raw microphone with the same command, start the tool again and read all points again. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
 4. End the tool with Ctrl+C and run:
 
 ```
