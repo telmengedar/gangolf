@@ -67,12 +67,12 @@ From the checkout of the repository:
 uv run --project gangolf-audio gangolf-audio
 ```
 
-The first start downloads Python packages and the speech model (1.7 GB). Later starts use the files on disk.
+The first start downloads Python packages and the speech model (1.4 GB). Later starts use the files on disk.
 
 It works when these two lines appear, with your graphics card and your numbers:
 
 ```
-Model qwen3-asr-1.7b on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 5.5 GB before loading, 3.2 GB after
+Model cohere-transcribe-2.0 on NVIDIA GeForce RTX 4050 Laptop GPU, free video memory 6.0 GB before loading, 4.5 GB after
 Ready. Hold F8 for Selene, F9 for Gangolf. Ctrl+C ends.
 ```
 
@@ -89,11 +89,11 @@ Then hold F8, speak and release:
 ```
 REC → Selene
 transcribing → Selene
-Selene: Can you open the second task? (en, 0.6 s)
+Selene: Can you open the second task? (language not reported, 0.5 s)
 Selene: sent
 ```
 
-The seconds are the time the transcription took. If there was no speech, nothing is sent.
+The seconds are the time the transcription took. `cohere-transcribe-2.0` does not report the language, the two other models do. If there was no speech, nothing is sent.
 
 ## When a line is not sent
 
@@ -114,13 +114,14 @@ To drop a line instead, delete its file.
 
 ## Settings
 
-The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A change takes effect at the next start.
+The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A change takes effect at the next start. A file written by an earlier version keeps its model: to use the new default, set `model = "cohere-transcribe-2.0"` in it.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `model` | `qwen3-asr-1.7b` | or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `cohere-transcribe-2.0` (1.4 GB, does not use `names`) |
+| `model` | `cohere-transcribe-2.0` | it had the fewest word errors in a first comparison, with one German speaker. Or `whisper-large-v3-turbo` (0.9 GB, the smallest file), `qwen3-asr-1.7b` (1.7 GB) |
 | `language` | `auto` | or `en`, `de`, if the language is recognised wrongly |
-| `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
+| `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off, and `corrections` too |
+| `corrections` | seven spellings | misheard names and the right ones, see below |
 | `microphone` | empty: the system default | a part of the device name. Read the note on OBS below first |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
@@ -131,7 +132,30 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
 
-**Give the tool the raw microphone, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and the model understood more words without them. Choose the raw microphone as the input device in the sound settings of Linux Mint, and the output of the effect chain as the source in OBS.
+**Names.** `qwen3-asr-1.7b` and `whisper-large-v3-turbo` take `names` as a hint. `cohere-transcribe-2.0` takes no hints, so the tool corrects its text afterwards: it replaces the misheard spellings listed in `corrections`, and only by a name that is in `names`. Upper and lower case count. These are the defaults:
+
+```
+[corrections]
+'[Dd]evoid(?! of )' = "DiVoid"
+DevOrd = "DiVoid"
+Gengolf = "Gangolf"
+GangGov = "Gangolf"
+Gangov = "Gangolf"
+'Gang of(?! (Four|Six|Eight|[^A-Z]))' = "Gangolf"
+'Celine(?! [A-Z])' = "Selene"
+```
+
+Each left side is a regular expression for whole words. Three of them are also real words, and stay as heard in these places:
+
+| Heard | Stays as heard | Becomes the name |
+|---|---|---|
+| `devoid` | before `of`: `devoid of sense` | everywhere else |
+| `Gang of` | in lower case, before `Four`, `Six` or `Eight`, and before a small letter or a number | before another capital letter or a punctuation mark: `Gang of Audio` |
+| `Celine` | before a capital letter: `Celine Dion` | everywhere else, **also if you mean a person called Celine** |
+
+To change the list, put the whole table, with your changes, at the end of the settings file. It replaces the default one.
+
+**With `qwen3-asr-1.7b` or `whisper-large-v3-turbo`, give the tool the raw microphone, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and these two models understood more words without them. `cohere-transcribe-2.0` understood about as many words with them, so it can use either. To use the raw microphone, choose it as the input device in the sound settings of Linux Mint, and the output of the effect chain as the source in OBS.
 
 **Leave `microphone` empty if OBS uses the same microphone.** A device name usually opens the hardware directly, and then only one program can use it: either the tool stops with `the microphone does not open`, or OBS gets no sound from it. To use a certain microphone in both, choose it as the input device in the sound settings of Linux Mint and keep the setting empty.
 

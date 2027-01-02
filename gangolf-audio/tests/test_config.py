@@ -15,12 +15,23 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
 
     assert path.exists()
     assert load_configuration(path) == configuration
-    assert configuration.model == "qwen3-asr-1.7b"
+    assert configuration.model == "cohere-transcribe-2.0"
+    assert configuration.corrections["Gengolf"] == "Gangolf"
     assert configuration.keep_recordings is False
     assert configuration.targets == [
         Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),
         Target("Gangolf", "F9", "gangolf", "http://gangolf:8092/api"),
     ]
+
+
+def test_load_configuration_when_written_before_corrections_keeps_its_model_and_gets_them(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('model = "whisper-large-v3-turbo"\nnames = ["DiVoid"]\n')
+
+    configuration = load_configuration(path)
+
+    assert (configuration.model, configuration.names) == ("whisper-large-v3-turbo", ["DiVoid"])
+    assert configuration.corrections["Gengolf"] == "Gangolf"
 
 
 def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tmp_path: Path) -> None:
@@ -45,6 +56,10 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ('model = "other"', "model must be one of qwen3-asr-1.7b, whisper-large-v3-turbo, cohere-transcribe-2.0"),
         ('language = "fr"', "language must be one of auto, de, en"),
         ("names = [1]", "names must be a list of texts"),
+        ("corrections = []", "corrections must look like the default"),
+        ("corrections = { Devoid = 1 }", "corrections must be pairs of a regular expression and a name"),
+        ('corrections = { "" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
+        ('corrections = { "(" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
         ("targets = []", "targets must have at least one target"),
         ("targets = [1]", "targets must look like the default ones"),
         ('[[targets]]\nname = "A"\nkey = "F8"', "the kind of a target must be one of divoid, gangolf"),

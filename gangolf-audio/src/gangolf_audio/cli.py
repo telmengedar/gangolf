@@ -115,7 +115,11 @@ def _load(model: str, configuration: Configuration, display: Display) -> tuple[T
     store = ModelStore(_data_folder() / "models", HUGGING_FACE, display.download)
     engine = load_engine(store.fetch(SPEECH_CHECK), store.fetch(MODELS[model]))
     display.model(model, engine.device)
-    transcriber = Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
+    names, corrections = configuration.names, {}
+    if not MODELS[model].takes_names:
+        corrections = {heard: name for heard, name in configuration.corrections.items() if name in names}
+        names = []
+    transcriber = Transcriber(engine.speech_check, engine.session, names, corrections, configuration.language)
     return transcriber, engine.device
 
 

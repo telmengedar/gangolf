@@ -254,3 +254,40 @@ def test_main_when_compare_is_given_runs_all_models_over_the_kept_recordings(
         assert f"{model}: setup unclear 1 of 4 words wrong (25%)" in report
         assert f"  on a card with {file.name}\n" in report
     assert capfd.readouterr().out.splitlines()[-1] == f"Comparison, to paste or send: {data / 'comparison.txt'}"
+
+
+@pytest.mark.parametrize(
+    ("model", "names", "vocabularies", "text"),
+    [
+        ("cohere-transcribe-2.0", '["Gangolf", "DiVoid"]', [[]], "Gangolf opens DiVoid"),
+        ("cohere-transcribe-2.0", '["Gangolf"]', [[]], "Gangolf opens Devoid"),
+        ("qwen3-asr-1.7b", '["Gangolf", "DiVoid"]', [["Gangolf", "DiVoid"], []], "Gangolf opens Devoid"),
+    ],
+)
+def test_main_when_transcribe_is_given_corrects_names_only_for_a_model_that_takes_none(
+    model: str, names: str, vocabularies: list[list[str]], text: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    models = tmp_path / ".local" / "share" / "gangolf-audio" / "models"
+    settings = tmp_path / ".config" / "gangolf-audio" / "config.toml"
+    for folder in (models, settings.parent):
+        folder.mkdir(parents=True)
+    for file in (SPEECH_CHECK, MODELS[model]):
+        (models / file.name).touch()
+    settings.write_text(f'model = "{model}"\nnames = {names}\n')
+    write_wav(tmp_path / "recordings" / "1.wav", numpy.zeros(16_000, numpy.float32))
+    given = []
+
+    def recognise(_: numpy.ndarray, vocabulary: list[str]) -> SimpleNamespace:
+        given.append(vocabulary)
+        return SimpleNamespace(text="Gangolf opens Devoid", language="en")
+
+    def load_engine(speech_check: Path, model: Path) -> Engine:
+        check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
+        return Engine(check, SimpleNamespace(run=recognise), "a card")
+
+    monkeypatch.setattr(cli, "load_engine", load_engine)
+    run(monkeypatch, tmp_path, "transcribe", str(tmp_path / "recordings"))
+
+    assert given == vocabularies
+    table = (tmp_path / "recordings" / f"transcripts-{model}.csv").read_text()
+    assert table.splitlines()[1].startswith(f"1.wav,{text},")

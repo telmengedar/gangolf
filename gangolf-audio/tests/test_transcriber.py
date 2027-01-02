@@ -33,7 +33,7 @@ class FakeSpeechCheck:
 
 
 def transcriber(session: FakeSession, language: str = "auto", speech_ms: int = 1_000) -> Transcriber:
-    return Transcriber(FakeSpeechCheck(speech_ms), session, NAMES, language)
+    return Transcriber(FakeSpeechCheck(speech_ms), session, NAMES, {}, language)
 
 
 def samples() -> numpy.ndarray:

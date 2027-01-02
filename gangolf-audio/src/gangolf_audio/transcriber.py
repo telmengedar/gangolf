@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy
 from transcribe_cpp import Session, VadSession
 
-from gangolf_audio.names import adds_name, contains_name
+from gangolf_audio.names import adds_name, contains_name, correct_names
 
 EXPECTED_LANGUAGES = ("de", "en")
 SHORTEST_SPEECH_MS = 100
@@ -22,12 +22,20 @@ class Transcription:
 
 
 class Transcriber:
-    """Speech check, model and name guard for 16 kHz mono audio."""
+    """Speech check, model, name guard and name corrections for 16 kHz mono audio."""
 
-    def __init__(self, speech_check: VadSession, session: Session, names: list[str], language: str) -> None:
+    def __init__(
+        self,
+        speech_check: VadSession,
+        session: Session,
+        names: list[str],
+        corrections: dict[str, str],
+        language: str,
+    ) -> None:
         self._speech_check = speech_check
         self._session = session
         self._names = names
+        self._corrections = corrections
         self._language = None if language == "auto" else language
 
     def transcribe(self, samples: numpy.ndarray) -> Transcription | None:
@@ -44,7 +52,7 @@ class Transcriber:
 
         if not text.strip():
             return None
-        return Transcription(text.strip(), language, time.monotonic() - started)
+        return Transcription(correct_names(text.strip(), self._corrections), language, time.monotonic() - started)
 
     def _recognise(self, samples: numpy.ndarray, names: list[str]) -> tuple[str, str]:
         if self._language:

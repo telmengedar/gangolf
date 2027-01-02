@@ -1,4 +1,4 @@
-"""The guard against names nobody said."""
+"""Names that are misheard, and the guard against names nobody said."""
 
 import re
 from difflib import SequenceMatcher
@@ -20,6 +20,13 @@ def adds_name(listed: str, plain: str, names: list[str]) -> bool:
         and any(is_name for _, is_name in listed_tokens[listed_start:listed_end])
         for operation, plain_start, plain_end, listed_start, listed_end in matcher.get_opcodes()
     )
+
+
+def correct_names(text: str, corrections: dict[str, str]) -> str:
+    """Return a text in which the right name replaces all whole words that match a misheard spelling."""
+    for heard, name in corrections.items():
+        text = re.sub(rf"(?<!\w)(?:{heard})(?!\w)", lambda _: name, text)
+    return text
 
 
 def _tokens(text: str, names: list[str]) -> list[tuple[str, bool]]:
