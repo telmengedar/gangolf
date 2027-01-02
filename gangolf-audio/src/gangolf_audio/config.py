@@ -12,6 +12,7 @@ from gangolf_audio.names import misheard
 from gangolf_audio.speech_models import SPEECH_MODELS
 
 LANGUAGES = ("auto", "de", "en")
+SPOKEN_LANGUAGES = ("de", "en")
 TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
 KIND_SETTINGS = {"divoid": {"recipient": int, "subject": str}, "gangolf": {}}
 ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(/[\w.~%/-]*)?", re.ASCII)
@@ -23,11 +24,21 @@ language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
 keep_recordings = false
-listen_on = ""
+play_on = ""
 
-[voices]
-Selene = { model = "supertonic-3", voice = "F3" }
-Gangolf = { model = "supertonic-3", voice = "M3" }
+[voices.Selene]
+en = { model = "pokka", voice = "en-gb-f" }
+de = { model = "pokka", voice = "en-gb-f" }
+
+[voices.Gangolf]
+en = { model = "pokka", voice = "en-us-m2" }
+de = { model = "pokka", voice = "de" }
+
+[pronunciations]
+DiVoid = "dɪvˈɔɪd"
+"Pull Request" = ""
+Retry = ""
+mergen = "mˈɜɹdʒən"
 
 [corrections]
 'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
@@ -70,7 +81,7 @@ class Target:
 
 @dataclass(frozen=True)
 class Voice:
-    """How a target sounds: a speech model and one of its voices."""
+    """A speech model and one of its voices."""
 
     model: str
     voice: str
@@ -86,8 +97,9 @@ class Configuration:
     corrections: dict[str, str]
     microphone: str
     keep_recordings: bool
-    voices: dict[str, Voice]
-    listen_on: str
+    voices: dict[str, dict[str, Voice]]
+    pronunciations: dict[str, str]
+    play_on: str
     targets: list[Target]
 
 
@@ -123,9 +135,17 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: names must be a list of texts")
     if not all(_is_correction(heard, name) for heard, name in settings["corrections"].items()):
         raise ToolError(f"{path}: corrections must be pairs of a regular expression and a name")
-    voices = {name: _voice(path, name, table) for name, table in settings["voices"].items()}
+    if not all(term and isinstance(sounds, str) for term, sounds in settings["pronunciations"].items()):
+        raise ToolError(f"{path}: pronunciations must be pairs of a term and its English sounds")
+    voices = {name: _voices(path, name, table) for name, table in settings["voices"].items()}
     targets = _targets(path, settings["targets"], defaults["targets"])
     return Configuration(**(settings | {"voices": voices, "targets": targets}))
+
+
+def _voices(path: Path, name: str, table: object) -> dict[str, Voice]:
+    if not isinstance(table, dict) or not table.keys() <= set(SPOKEN_LANGUAGES):
+        raise ToolError(f"{path}: the voices of {name} are set for {' and '.join(SPOKEN_LANGUAGES)}")
+    return {language: _voice(path, name, voice) for language, voice in table.items()}
 
 
 def _voice(path: Path, name: str, table: object) -> Voice:

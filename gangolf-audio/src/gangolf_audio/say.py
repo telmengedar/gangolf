@@ -9,7 +9,7 @@ from gangolf_audio.display import COMMAND, Display
 from gangolf_audio.errors import ToolError
 from gangolf_audio.language import language_of
 from gangolf_audio.models import HUGGING_FACE, ModelStore
-from gangolf_audio.outputs import list_outputs, voice_output
+from gangolf_audio.outputs import list_outputs
 from gangolf_audio.player import play
 from gangolf_audio.speech_models import SPEECH_MODELS
 
@@ -20,47 +20,47 @@ SAMPLES = (
 
 
 def say(speaker: str, texts: list[str], configuration: Configuration, models: Path, display: Display) -> None:
-    """Clean up texts and speak them on the voice output of the speaker and the listening output."""
-    voice = configuration.voices.get(speaker)
-    if voice is None:
-        display.not_spoken(speaker, "no voice is set for this name")
-        return
-    readable = []
+    """Clean up texts and speak them on the chosen output, each in the voice set for its language."""
+    spoken = []
     for text in texts:
         try:
-            readable.append(clean_up(text))
+            readable = clean_up(text)
         except ToolError as refusal:
             display.not_spoken(speaker, str(refusal))
-    if not readable:
+            continue
+        language = language_of(readable)
+        voice = configuration.voices.get(speaker, {}).get(language)
+        if voice is None:
+            display.not_spoken(speaker, f"no voice is set for this name in {language}")
+            continue
+        spoken.append((readable, language, voice))
+    if not spoken:
         return
 
-    outputs = _outputs(speaker, configuration.listen_on, display)
-    loading = time.monotonic()
-    store = ModelStore(models / voice.model, HUGGING_FACE, display.download)
-    model = SPEECH_MODELS[voice.model].load(store)
-    display.speech_model(voice.model, time.monotonic() - loading)
-    for text in readable:
+    output = _output(configuration.play_on)
+    loaded = {}
+    for name in {voice.model for _, _, voice in spoken}:
+        loading = time.monotonic()
+        store = ModelStore(models / name, HUGGING_FACE, display.download)
+        voices = {voice.voice for _, _, voice in spoken if voice.model == name}
+        loaded[name] = SPEECH_MODELS[name].load(store, voices, configuration.pronunciations)
+        display.speech_model(name, time.monotonic() - loading)
+    for text, language, voice in spoken:
+        model = loaded[voice.model]
         started = time.monotonic()
-        failed = play(
-            outputs,
+        complete = play(
+            output,
             model.sample_rate,
-            model.speak(text, voice.voice, language_of(text)),
+            model.speak(text, voice.voice, language),
             lambda: display.speaking(speaker, time.monotonic() - started),
         )
-        if outputs[0] in failed:
-            raise ToolError(f"the sound could not be played on Voice {speaker}")
-        if failed:
-            display.not_heard(configuration.listen_on)
+        if not complete:
+            raise ToolError(f"the sound could not be played on {output}")
 
 
-def _outputs(speaker: str, listen_on: str, display: Display) -> list[str]:
-    present = {output.name for output in list_outputs()}
-    if voice_output(speaker) not in present:
-        raise ToolError(f"there is no output Voice {speaker}. Create it with: {COMMAND} outputs")
-    if listen_on in present:
-        return [voice_output(speaker), listen_on]
-    if listen_on:
-        display.not_heard(listen_on)
-    else:
-        display.listening_output_unset()
-    return [voice_output(speaker)]
+def _output(play_on: str) -> str:
+    if not play_on:
+        raise ToolError(f"no output is chosen for the voices. Choose one with: {COMMAND} outputs")
+    if play_on not in {output.name for output in list_outputs()}:
+        raise ToolError(f"the output {play_on} is not there. Choose another one with: {COMMAND} outputs")
+    return play_on

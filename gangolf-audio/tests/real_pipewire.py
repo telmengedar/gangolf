@@ -74,6 +74,19 @@ class RealPipeWire:
         subprocess.run(["pw-cli", "create-node", "adapter", json.dumps(properties)], check=True, capture_output=True)
         wait_for(lambda: name in self.outputs())
 
+    def add_microphone(self, name: str) -> None:
+        """Add a source that is silent, and wait until it is there."""
+        properties = {
+            "factory.name": "support.null-audio-sink",
+            "node.name": name,
+            "node.description": name.title(),
+            "media.class": "Audio/Source/Virtual",
+            "audio.position": ["FL", "FR"],
+            "object.linger": True,
+        }
+        subprocess.run(["pw-cli", "create-node", "adapter", json.dumps(properties)], check=True, capture_output=True)
+        wait_for(lambda: any(name == shown.get("node.name") for shown in self._properties()))
+
     def remove(self, name: str) -> None:
         """Take an output away, as unplugging does."""
         subprocess.run(["pw-cli", "destroy", name], check=True, capture_output=True)
@@ -88,8 +101,7 @@ class RealPipeWire:
 
     def outputs(self) -> list[str]:
         """Return the names of all outputs."""
-        properties = [(item.get("info") or {}).get("props") or {} for item in self.objects()]
-        return sorted(shown["node.name"] for shown in properties if shown.get("media.class") == "Audio/Sink")
+        return sorted(shown["node.name"] for shown in self._properties() if shown.get("media.class") == "Audio/Sink")
 
     def default_output(self) -> str:
         """Return the name of the output the system plays on by itself."""
@@ -116,6 +128,9 @@ class RealPipeWire:
         self._servers.append(recorder)
         wait_for(lambda: path.exists() and path.stat().st_size > RATE)
         return recorder
+
+    def _properties(self) -> list[dict]:
+        return [(item.get("info") or {}).get("props") or {} for item in self.objects()]
 
     def _start(self, command: list[str]) -> None:
         self._servers.append(subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))

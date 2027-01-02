@@ -18,7 +18,7 @@ from gangolf_audio.live import Live
 from gangolf_audio.login import log_in
 from gangolf_audio.measurement import measure
 from gangolf_audio.models import HUGGING_FACE, MODELS, SPEECH_CHECK, ModelStore
-from gangolf_audio.outputs import Output, create_outputs, list_outputs, voice_output
+from gangolf_audio.outputs import Output, list_outputs
 from gangolf_audio.say import SAMPLES, say
 from gangolf_audio.sender import Sender
 from gangolf_audio.sources import Source, find_source, list_sources
@@ -39,7 +39,7 @@ def main() -> None:
         elif arguments.command == "microphone":
             _choose_microphone(path, display)
         elif arguments.command == "outputs":
-            _set_up_outputs(path, configuration, display)
+            _choose_output(path, display)
         elif arguments.command == "say":
             _say(arguments.speaker, arguments.text, configuration, display)
         elif arguments.command == "compare":
@@ -63,7 +63,7 @@ def main() -> None:
 def _parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="gangolf-audio", description="Hold a key, speak, release: the text is sent.")
     commands = parser.add_subparsers(dest="command")
-    commands.add_parser("outputs", help="create the voice outputs and choose where you listen")
+    commands.add_parser("outputs", help="list the outputs and choose the one the voices are played on")
     speak = commands.add_parser("say", help="speak a text, or a sample in English and German, in the voice of a target")
     speak.add_argument("speaker")
     speak.add_argument("text", nargs="?")
@@ -104,19 +104,14 @@ def _choose_microphone(path: Path, display: Display) -> None:
     display.microphone_stored(source.label)
 
 
-def _set_up_outputs(path: Path, configuration: Configuration, display: Display) -> None:
-    speakers = [target.name for target in configuration.targets]
-    pipewire_file = Path.home() / ".config" / "pipewire" / "pipewire.conf.d" / "50-gangolf-audio.conf"
-    create_outputs(speakers, pipewire_file)
-    display.voice_outputs(speakers, pipewire_file)
-    voices = {voice_output(speaker) for speaker in speakers}
-    outputs = [output for output in list_outputs() if output.name not in voices]
+def _choose_output(path: Path, display: Display) -> None:
+    outputs = list_outputs()
     display.outputs([output.label for output in outputs])
-    output = _chosen("Number of the output you listen on", outputs)
+    output = _chosen("Number of the output for the voices", outputs)
     if output is None:
         return
-    store_setting(path, "listen_on", output.name)
-    display.listening_output_stored(output.label)
+    store_setting(path, "play_on", output.name)
+    display.output_stored(output.label)
 
 
 def _chosen(question: str, choices: list[Source] | list[Output]) -> Source | Output | None:

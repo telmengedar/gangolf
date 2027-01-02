@@ -39,6 +39,11 @@ def find_source(wanted: str) -> Source:
     sources = _sources(objects)
     if wanted in SYSTEM_DEFAULT:
         default = _default_name(objects)
+        if default in _output_names(objects):
+            raise ToolError(
+                f"the default input of the system is the output {default}, recording it would hear the voices. "
+                f"Choose a microphone with: {COMMAND} microphone"
+            )
         unknown = Source(default, "default input of the system", "", True)
         return next((source for source in sources if source.name == default), unknown)
 
@@ -89,6 +94,11 @@ def _sources(objects: list[dict]) -> list[Source]:
                 )
             )
     return sorted(sources, key=lambda source: (not source.is_microphone, source.description))
+
+
+def _output_names(objects: list[dict]) -> list[str]:
+    properties = [(item.get("info") or {}).get("props") or {} for item in objects]
+    return [shown["node.name"] for shown in properties if shown.get("media.class", "").startswith("Audio/Sink")]
 
 
 def _default_name(objects: list[dict]) -> str:

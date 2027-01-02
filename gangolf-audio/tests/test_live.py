@@ -95,7 +95,7 @@ def run(
         target = Target("Gangolf", "F9", "gangolf", server.address)
         keys = FakeKeys(target)
         install_microphone(monkeypatch, keys, takes)
-        configuration = Configuration("qwen3-asr-1.7b", "auto", [], {}, "", keep, {}, "", [target])
+        configuration = Configuration("qwen3-asr-1.7b", "auto", [], {}, "", keep, {}, {}, "", [target])
         api_keys = ApiKeys(folder / "api-keys.json")
         api_keys.store("Gangolf", "KEYID.SECRET")
         sender = Sender(api_keys, folder / "unsent", Display())

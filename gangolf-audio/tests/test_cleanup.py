@@ -188,3 +188,63 @@ def test_clean_up_when_a_text_has_exactly_the_longest_length_keeps_all_of_it() -
 )
 def test_clean_up_when_a_text_has_tags_or_stars_keeps_words_and_sums(text: str, spoken: str) -> None:
     assert clean_up(text) == spoken
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "github.com-Seite",
+        "...github.com",
+        "youtu.be-Links",
+        "example.xyz-Konto",
+        "github.com_old",
+        "Schau...example.xyz",
+        "_https://gangolf/keys",
+        "HTTPS://GANGOLF/x",
+        "...192.168.1.20",
+        "192.168.1.20_alt",
+        "fe80::1_alt",
+        "...gangolf:8092",
+        "gangolf:8092er",
+        "gangolf:80",
+        "localhost_alt",
+        "node.js:8080",
+        "node.js.org",
+    ],
+)
+def test_clean_up_when_something_touches_a_web_address_still_leaves_its_sentence_out(written: str) -> None:
+    assert clean_up(f"Before it. Die {written} ist da. After it.") == "Before it. After it."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Die Node.js-Version und das ASP.NET-Projekt laufen.",
+        "Schau...Node.js läuft.",
+        "Warte...und dann z.B. um 12:30 weiter.",
+        "if a<b and c>d then.",
+    ],
+)
+def test_clean_up_when_text_only_resembles_an_address_or_tag_returns_it_unchanged(text: str) -> None:
+    assert clean_up(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Before. ```\nx = '```'\npassword = hunter2\n``` After.", "Before. After."),
+        ("```\npassword = hunter2```\nAfter.", "After."),
+        ("before```x```after", "before after"),
+    ],
+)
+def test_clean_up_when_a_fence_stands_inside_a_line_of_a_block_keeps_the_block_closed(text: str, spoken: str) -> None:
+    assert clean_up(text) == spoken
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["See [the notes](https://example.com/?k=ghp_abcdefgh1).", "Use a1b2c3d4e5**f6a1b2c3d4** here."],
+)
+def test_clean_up_when_a_key_hides_in_a_link_target_or_markup_refuses_it(text: str) -> None:
+    with pytest.raises(ToolError, match="^looks like a key$"):
+        clean_up(text)

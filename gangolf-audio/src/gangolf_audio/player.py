@@ -1,4 +1,4 @@
-"""Playing one sound on several outputs at once."""
+"""Playing a sound on one output."""
 
 import json
 import subprocess
@@ -16,31 +16,24 @@ PROPERTIES = json.dumps(
 )
 
 
-def play(outputs: list[str], rate: int, pieces: Iterable[numpy.ndarray], started: Callable[[], None]) -> list[str]:
-    """Play mono pieces as they come, and return the outputs that did not take all of them."""
-    processes, queues, threads = [], [], []
+def play(output: str, rate: int, pieces: Iterable[numpy.ndarray], started: Callable[[], None]) -> bool:
+    """Play mono pieces as they come on this output and no other, and return whether it took all of them."""
+    process = _open(output, rate)
+    queue = SimpleQueue()
+    thread = Thread(target=_feed, args=(process.stdin, queue), daemon=True)
+    thread.start()
     try:
-        for output in outputs:
-            processes.append(_open(output, rate))
-            queues.append(SimpleQueue())
-            threads.append(Thread(target=_feed, args=(processes[-1].stdin, queues[-1]), daemon=True))
-            threads[-1].start()
         for number, piece in enumerate(pieces):
-            frames = numpy.clip(piece * FULL_SCALE, -FULL_SCALE, FULL_SCALE - 1).astype("<i2").tobytes()
-            for queue in queues:
-                queue.put(frames)
+            queue.put(numpy.clip(piece * FULL_SCALE, -FULL_SCALE, FULL_SCALE - 1).astype("<i2").tobytes())
             if number == 0:
                 started()
-        for queue in queues:
-            queue.put(None)
-        for thread in threads:
-            thread.join()
-        return [output for output, process in zip(outputs, processes) if process.wait() != 0]
+        queue.put(None)
+        thread.join()
+        return process.wait() == 0
     finally:
-        for process, queue in zip(processes, queues):
-            process.kill()
-            queue.put(None)
-            process.wait()
+        process.kill()
+        queue.put(None)
+        process.wait()
 
 
 def _open(output: str, rate: int) -> subprocess.Popen:

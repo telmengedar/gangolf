@@ -4,7 +4,7 @@ import pytest
 
 from gangolf_audio import cli
 from gangolf_audio.errors import ToolError
-from gangolf_audio.models import ModelStore
+from gangolf_audio.models import ModelFile, ModelStore
 from gangolf_audio.speech_models import SPEECH_MODELS, SpeechModel
 from pipewire import install, source
 from servers import message_server
@@ -25,13 +25,34 @@ def refuse_to_load(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(SpeechModel, "load", lambda *_: pytest.fail("the model was loaded"))
 
 
-def test_say_when_the_voice_outputs_are_missing_names_the_command(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def write_settings(home: Path, settings: str) -> None:
+    folder = home / ".config" / "gangolf-audio"
+    folder.mkdir(parents=True)
+    (folder / "config.toml").write_text(settings)
+
+
+def player(monkeypatch: pytest.MonkeyPatch, folder: Path, status: int) -> None:
+    """Put a pw-dump with one output and a pw-play that ends with the status on the path."""
+    install(monkeypatch, folder, [sink("desktop"), source("microphone", "Desk")])
+    (folder / "programs" / "pw-play").write_text(f"#!/bin/sh\nexit {status}\n")
+    (folder / "programs" / "pw-play").chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ("", "no output is chosen for the voices. Choose one with: .* gangolf-audio outputs"),
+        ('play_on = "headphones"\n', "the output headphones is not there"),
+    ],
+)
+def test_say_when_the_output_is_unset_or_missing_names_the_command(
+    settings: str, message: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     refuse_to_load(monkeypatch)
-    install(monkeypatch, tmp_path, [])
+    player(monkeypatch, tmp_path, 0)
+    write_settings(tmp_path, settings)
 
-    with pytest.raises(SystemExit, match="no output Voice Selene. Create it with: .* gangolf-audio outputs"):
+    with pytest.raises(SystemExit, match=message):
         run(monkeypatch, tmp_path, "say", "Selene")
 
 
@@ -53,11 +74,11 @@ def test_say_when_the_name_has_no_voice_does_not_speak(
     refuse_to_load(monkeypatch)
     folder = tmp_path / ".config" / "gangolf-audio"
     folder.mkdir(parents=True)
-    (folder / "config.toml").write_text('voices = { Gangolf = { model = "supertonic-3", voice = "M1" } }\n')
+    (folder / "config.toml").write_text('voices = { Gangolf = { en = { model = "pokka", voice = "en-us-m" } } }\n')
 
     run(monkeypatch, tmp_path, "say", "Selene", "Hello.")
 
-    assert "Selene: NOT SPOKEN (no voice is set for this name)" in capsys.readouterr().out
+    assert "Selene: NOT SPOKEN (no voice is set for this name in en)" in capsys.readouterr().out
 
 
 def test_say_when_the_name_is_no_target_lists_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -65,9 +86,8 @@ def test_say_when_the_name_is_no_target_lists_them(monkeypatch: pytest.MonkeyPat
         run(monkeypatch, tmp_path, "say", "Toni", "Hello.")
 
 
-@pytest.mark.parametrize("listen_on", ["", "headphones"])
 def test_say_when_no_text_is_given_speaks_an_english_and_a_german_sample(
-    listen_on: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     asked = []
 
@@ -79,21 +99,15 @@ def test_say_when_no_text_is_given_speaks_an_english_and_a_german_sample(
             return []
 
     monkeypatch.setattr(SpeechModel, "load", lambda *_: Silent())
-    install(monkeypatch, tmp_path, [sink("voice-gangolf"), source("microphone", "Desk")])
-    (tmp_path / "programs" / "pw-play").write_text("#!/bin/sh\nexit 0\n")
-    (tmp_path / "programs" / "pw-play").chmod(0o755)
-    folder = tmp_path / ".config" / "gangolf-audio"
-    folder.mkdir(parents=True)
-    (folder / "config.toml").write_text(f'listen_on = "{listen_on}"\n')
+    player(monkeypatch, tmp_path, 0)
+    write_settings(tmp_path, 'play_on = "desktop"\n')
 
     run(monkeypatch, tmp_path, "say", "Gangolf")
 
-    assert asked == [("M3", "en"), ("M3", "de")]
-    unset = "no listening output is set" in capsys.readouterr().out
-    assert unset == (listen_on == "")
+    assert asked == [("en-us-m2", "en"), ("de", "de")]
 
 
-def test_say_when_the_voice_output_takes_no_sound_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_say_when_the_output_takes_no_sound_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     class Silent:
         sample_rate = 24_000
 
@@ -101,11 +115,10 @@ def test_say_when_the_voice_output_takes_no_sound_says_so(monkeypatch: pytest.Mo
             return []
 
     monkeypatch.setattr(SpeechModel, "load", lambda *_: Silent())
-    install(monkeypatch, tmp_path, [sink("voice-selene")])
-    (tmp_path / "programs" / "pw-play").write_text("#!/bin/sh\nexit 1\n")
-    (tmp_path / "programs" / "pw-play").chmod(0o755)
+    player(monkeypatch, tmp_path, 1)
+    write_settings(tmp_path, 'play_on = "desktop"\n')
 
-    with pytest.raises(SystemExit, match="the sound could not be played on Voice Selene"):
+    with pytest.raises(SystemExit, match="the sound could not be played on desktop"):
         run(monkeypatch, tmp_path, "say", "Selene", "Hello.")
 
 
@@ -115,7 +128,39 @@ def test_load_when_a_file_has_the_wrong_hash_refuses_it(
     with message_server(b"HTTP/1.0 200 OK\r\n\r\nother content") as server:
         store = ModelStore(tmp_path, server.address, lambda *_: None)
 
-        with pytest.raises(ToolError, match="download of onnx/tts.json is damaged"):
-            SPEECH_MODELS["supertonic-3"].load(store)
+        with pytest.raises(ToolError, match="download of pokka-q8/config.json is damaged"):
+            SPEECH_MODELS["pokka"].load(store, ["de"], {})
 
     assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
+
+
+def test_say_when_the_languages_have_different_models_loads_each_with_the_voices_it_needs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    opened = []
+
+    class Silent:
+        sample_rate = 24_000
+
+        def __init__(self, folder: Path, pronunciations: dict[str, str]) -> None:
+            opened.append(folder)
+
+        def speak(self, text: str, voice: str, language: str) -> list:
+            return []
+
+    models = tmp_path / ".local" / "share" / "gangolf-audio" / "models"
+    for name in ("first", "second"):
+        file = ModelFile("maker/model", "revision", "model.bin", 0, "unused, the file is there")
+        needed = ModelFile("maker/model", "revision", "needed.bin", 0, "unused, the file is there")
+        unused = ModelFile("maker/model", "revision", "unused.bin", 0, "never fetched")
+        monkeypatch.setitem(SPEECH_MODELS, name, SpeechModel((file,), {"V": needed, "W": unused}, Silent))
+        (models / name).mkdir(parents=True)
+        (models / name / "model.bin").touch()
+        (models / name / "needed.bin").touch()
+    voices = 'voices = { Selene = { en = { model = "first", voice = "V" }, de = { model = "second", voice = "V" } } }'
+    write_settings(tmp_path, f'play_on = "desktop"\n{voices}\n')
+    player(monkeypatch, tmp_path, 0)
+
+    run(monkeypatch, tmp_path, "say", "Selene")
+
+    assert sorted(opened) == [models / "first", models / "second"]
