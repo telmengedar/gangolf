@@ -127,5 +127,9 @@ class Display:
         """Name the written table."""
         self._line(f"Table: {path}")
 
+    def comparison(self, summary: list[str], path: Path) -> None:
+        """Show the result of a comparison and name the written file."""
+        self._line("\n".join(["", *summary, "", f"Comparison, to paste or send: {path}"]))
+
     def _line(self, text: str) -> None:
         print(f"{text}\n", end="", flush=True)
