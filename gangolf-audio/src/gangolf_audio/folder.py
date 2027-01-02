@@ -9,7 +9,7 @@ from transcribe_cpp import TranscribeError
 from gangolf_audio.audio import read_wav
 from gangolf_audio.display import Display
 from gangolf_audio.errors import ToolError
-from gangolf_audio.transcriber import Transcriber
+from gangolf_audio.transcriber import Transcriber, Transcription
 
 
 def find_recordings(folder: Path) -> list[Path]:
@@ -26,17 +26,29 @@ def transcribe_recordings(recordings: list[Path], table: Path, transcriber: Tran
         rows = csv.writer(output, lineterminator="\n")
         rows.writerow(["file", "text", "language", "seconds"])
         for path in recordings:
-            rows.writerow([path.name, *_row(path, transcriber, display)])
+            outcome = transcribe_recording(path, transcriber, display)
+            details = ("", "")
+            if isinstance(outcome, Transcription):
+                details = (outcome.language, f"{outcome.seconds:.1f}")
+            rows.writerow([path.name, describe(outcome), *details])
     display.table(table)
 
 
-def _row(path: Path, transcriber: Transcriber, display: Display) -> list[str]:
+def transcribe_recording(
+    path: Path, transcriber: Transcriber, display: Display
+) -> Transcription | ToolError | None:
+    """Return what was understood, None if there is no speech, or the error if it could not be processed."""
     try:
         transcription = transcriber.transcribe(read_wav(path))
     except (OSError, EOFError, wave.Error, TranscribeError) as error:
         display.failed(path.name, error)
-        return [f"(failed: {error})", "", ""]
+        return ToolError(str(error))
     display.transcribed(path.name, transcription)
-    if transcription is None:
-        return ["(no speech)", "", ""]
-    return [transcription.text, transcription.language, f"{transcription.seconds:.1f}"]
+    return transcription
+
+
+def describe(outcome: Transcription | ToolError | None) -> str:
+    """Return the text of a recording, or why there is none."""
+    if isinstance(outcome, ToolError):
+        return f"(failed: {outcome})"
+    return outcome.text if outcome else "(no speech)"

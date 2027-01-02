@@ -7,6 +7,7 @@ from pathlib import Path
 from transcribe_cpp import TranscribeError
 
 from gangolf_audio.api_keys import ApiKeys
+from gangolf_audio.comparison import compare
 from gangolf_audio.config import Configuration, Target, load_configuration, store_microphone
 from gangolf_audio.display import Display
 from gangolf_audio.engine import load_engine
@@ -34,6 +35,8 @@ def main() -> None:
             _transcribe_folder(arguments.folder, arguments.model or configuration.model, configuration, display)
         elif arguments.command == "microphone":
             _choose_microphone(path, display)
+        elif arguments.command == "compare":
+            _compare(configuration, display)
         elif arguments.command == "setup":
             _log_in(configuration.targets, display)
         elif arguments.command == "login":
@@ -55,6 +58,7 @@ def _parse() -> argparse.Namespace:
     transcribe.add_argument("folder", type=Path)
     transcribe.add_argument("--model", choices=MODELS)
     commands.add_parser("microphone", help="list the microphones and choose one")
+    commands.add_parser("compare", help="count the word errors of all models over the kept recordings")
     commands.add_parser("setup", help="ask for the API keys of all targets, check and store them")
     login = commands.add_parser("login", help="do the same for one target")
     login.add_argument("target")
@@ -65,7 +69,7 @@ def _parse() -> argparse.Namespace:
 def _listen(configuration: Configuration, display: Display) -> None:
     keys = X11Keys(configuration.targets)
     find_source(configuration.microphone)
-    transcriber = _load(configuration.model, configuration, display)
+    transcriber, _ = _load(configuration.model, configuration, display)
     api_keys = _api_keys()
     for target in configuration.targets:
         if api_keys.read(target.name) is None:
@@ -111,15 +115,26 @@ def _resend(configuration: Configuration, display: Display) -> None:
 
 def _transcribe_folder(folder: Path, model: str, configuration: Configuration, display: Display) -> None:
     recordings = find_recordings(folder)
-    transcriber = _load(model, configuration, display)
+    transcriber, _ = _load(model, configuration, display)
     transcribe_recordings(recordings, folder / f"transcripts-{model}.csv", transcriber, display)
 
 
-def _load(model: str, configuration: Configuration, display: Display) -> Transcriber:
+def _compare(configuration: Configuration, display: Display) -> None:
+    compare(
+        _data_folder() / "reference.txt",
+        _data_folder() / "recordings",
+        _data_folder() / "comparison.txt",
+        lambda model: _load(model, configuration, display),
+        display,
+    )
+
+
+def _load(model: str, configuration: Configuration, display: Display) -> tuple[Transcriber, str]:
     store = ModelStore(_data_folder() / "models", HUGGING_FACE, display.download)
     engine = load_engine(store.fetch(SPEECH_CHECK), store.fetch(MODELS[model]))
     display.model(model, engine.device)
-    return Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
+    transcriber = Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
+    return transcriber, engine.device
 
 
 def _api_keys() -> ApiKeys:

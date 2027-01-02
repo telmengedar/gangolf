@@ -75,7 +75,7 @@ Number of the microphone (Enter alone changes nothing): 2
 Microphone stored: SC450USB Mono. The next start uses it
 ```
 
-Choose the microphone itself, not the effect chain: the effects are for the audience and cost words in the transcription. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
+**Choose the microphone itself, and use the effect chain only for OBS.** Effects such as a compressor or a noise gate are made for listeners, and the model understood more words without them. OBS, the effect chain and this tool can use the microphone at the same time, started in any order.
 
 ## Start
 
@@ -166,17 +166,28 @@ The tool keeps the microphone open while it runs, so that the first word is not 
 
 ## Compare the models
 
-1. Set `keep_recordings = true` and start the tool.
-2. Make about ten recordings: names, mostly English, some German, one silent.
-3. End the tool with Ctrl+C and run each model over the folder:
+This counts the wrong words of every model, with the raw microphone and with the effect chain apart.
+
+1. Write a text of a few points into `~/.local/share/gangolf-audio/reference.txt`, one line for each point.
+2. Set `keep_recordings = true`.
+3. Choose the effect chain with the command `microphone`, start the tool, read all points, one recording for each, and end the tool with Ctrl+C. Then choose the raw microphone with the same command, start the tool again and read all points again. The input device in the sound settings of Linux Mint does not matter here. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
+4. End the tool with Ctrl+C and run:
 
 ```
-uv run --project gangolf-audio gangolf-audio transcribe ~/.local/share/gangolf-audio/recordings --model qwen3-asr-1.7b
-uv run --project gangolf-audio gangolf-audio transcribe ~/.local/share/gangolf-audio/recordings --model whisper-large-v3-turbo
-uv run --project gangolf-audio gangolf-audio transcribe ~/.local/share/gangolf-audio/recordings --model cohere-transcribe-2.0
+uv run --project gangolf-audio gangolf-audio compare
 ```
 
-Each run writes a table `transcripts-<model>.csv` into the folder. Put the best model into the settings.
+The first run downloads the models that are missing, 4 GB for all. Do not stream meanwhile: the terminal shows what you said, and OBS changes the free video memory.
+
+The end names the model and the setup with the fewest word errors. If it says `SETUPS NOT TOLD APART`, the folder does not hold exactly two full readings. The errors are then counted for each model only. Move recordings that do not belong out of the folder, or read again. `FAILED` means that a model could not process a recording, and its errors are not in the numbers of this model. The first recordings of a model can take longer than later ones. The whole result is in `~/.local/share/gangolf-audio/comparison.txt`, one file to paste or send. It contains the reference text and everything the models understood, also in recordings that fit no point. It lists which recording was taken for which point and setup: look at that list first. Different spellings of the same word, such as `Add-on` and `Addon`, are no errors.
+
+Put the best model into the settings.
+
+To see the text of all WAV files in any other folder, use `transcribe`. It writes a table `transcripts-<model>.csv` into the folder:
+
+```
+uv run --project gangolf-audio gangolf-audio transcribe <folder> --model whisper-large-v3-turbo
+```
 
 ## First check on the laptop
 
