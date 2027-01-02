@@ -69,6 +69,8 @@ uv run --project gangolf-audio gangolf-audio
 
 The first start downloads Python packages and the speech model (1.7 GB). Later starts use the files on disk.
 
+Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
+
 It works when these two lines appear, with your graphics card and your numbers:
 
 ```
@@ -94,6 +96,16 @@ Selene: sent
 ```
 
 The seconds are the time the transcription took. If there was no speech, nothing is sent.
+
+## When lines take long
+
+End the tool and run this once. It takes about five minutes or more, needs no microphone and sends nothing:
+
+```
+uv run --project gangolf-audio gangolf-audio measure
+```
+
+It writes `~/.local/share/gangolf-audio/measurement.txt`. The file holds waiting times for silence, the versions of engine and driver, and the name and free memory of the graphics card. Each time is written at once, so the file is useful even if a part says `ENDED EARLY` or you stop with Ctrl+C. It has no speech, no names from the settings and no API keys.
 
 ## When a line is not sent
 
@@ -150,7 +162,7 @@ uv run --project gangolf-audio gangolf-audio compare
 
 The first run downloads the models that are missing, 4 GB for all. Do not stream meanwhile: the terminal shows what you said, and OBS changes the free video memory.
 
-The end names the model and the setup with the fewest word errors. If it says `SETUPS NOT TOLD APART`, the folder does not hold exactly two full readings. The errors are then counted for each model only. Move recordings that do not belong out of the folder, or read again. `FAILED` means that a model could not process a recording, and its errors are not in the numbers of this model. The first recordings of a model can take longer than later ones. The whole result is in `~/.local/share/gangolf-audio/comparison.txt`, one file to paste or send. It contains the reference text and everything the models understood, also in recordings that fit no point. It lists which recording was taken for which point and setup: look at that list first. Different spellings of the same word, such as `Add-on` and `Addon`, are no errors.
+The end names the model and the setup with the fewest word errors. If it says `SETUPS NOT TOLD APART`, the folder does not hold exactly two full readings. The errors are then counted for each model only. Move recordings that do not belong out of the folder, or read again. `FAILED` means that a model could not process a recording, and its errors are not in the numbers of this model. Each model is prepared for the graphics card before its first recording, which can take a few minutes the first time. The whole result is in `~/.local/share/gangolf-audio/comparison.txt`, one file to paste or send. It contains the reference text and everything the models understood, also in recordings that fit no point. It lists which recording was taken for which point and setup: look at that list first. Different spellings of the same word, such as `Add-on` and `Addon`, are no errors.
 
 Put the best model into the settings.
 
@@ -164,7 +176,7 @@ uv run --project gangolf-audio gangolf-audio transcribe <folder> --model whisper
 
 These points could not be checked without the laptop:
 
-1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat once his server side is installed.
+1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat.
 2. The `Model` line names the RTX 4050 and the video memory. Let OBS record beside it and look for dropped frames in its statistics.
 3. Compare the models as described above.
 

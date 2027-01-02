@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import numpy
 from transcribe_cpp import Session, VadSession
 
+from gangolf_audio.config import forced_language
+from gangolf_audio.engine import PreparedSession
 from gangolf_audio.names import adds_name, contains_name
 
 EXPECTED_LANGUAGES = ("de", "en")
@@ -24,11 +26,13 @@ class Transcription:
 class Transcriber:
     """Speech check, model and name guard for 16 kHz mono audio."""
 
-    def __init__(self, speech_check: VadSession, session: Session, names: list[str], language: str) -> None:
+    def __init__(
+        self, speech_check: VadSession, session: Session | PreparedSession, names: list[str], language: str
+    ) -> None:
         self._speech_check = speech_check
         self._session = session
         self._names = names
-        self._language = None if language == "auto" else language
+        self._language = forced_language(language)
 
     def transcribe(self, samples: numpy.ndarray) -> Transcription | None:
         """Return the spoken text, or None if there is no speech."""
