@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import numpy
 import pytest
+from transcribe_cpp import TranscribeError
 
 from gangolf_audio import cli
 from gangolf_audio.api_keys import ApiKeys
@@ -39,6 +40,17 @@ def write_settings(home: Path, selene: str, gangolf: str) -> ApiKeys:
         f'[[targets]]\nname = "Gangolf"\nkey = "F9"\nkind = "gangolf"\naddress = "{gangolf}"\n'
     )
     return ApiKeys(folder / "api-keys.json")
+
+
+def write_engine_settings(home: Path, model: str) -> None:
+    """Write settings for the engine and empty model files."""
+    folder = home / ".config" / "gangolf-audio"
+    folder.mkdir(parents=True)
+    (folder / "config.toml").write_text(f'model = "{model}"\nlanguage = "de"\nnames = ["Anna"]\n')
+    models = home / ".local" / "share" / "gangolf-audio" / "models"
+    models.mkdir(parents=True)
+    for file in (SPEECH_CHECK, MODELS[model]):
+        (models / file.name).touch()
 
 
 def question(name: str) -> str:
@@ -231,19 +243,56 @@ def test_main_when_resend_is_given_sends_the_unsent_lines(
     assert API_KEY not in shown.out + shown.err
 
 
-def test_main_when_compare_is_given_runs_all_models_over_the_kept_recordings(
+@pytest.mark.parametrize(("model", "hints"), [("cohere-transcribe-2.0", []), ("whisper-large-v3-turbo", ["Anna"])])
+def test_main_when_measure_is_given_measures_the_configured_model(
+    model: str, hints: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_engine_settings(tmp_path, model)
+    calls = []
+    monkeypatch.setattr(cli, "measure", lambda *arguments: calls.append(arguments[:5]))
+
+    run(monkeypatch, tmp_path, "measure")
+
+    data = tmp_path / ".local" / "share" / "gangolf-audio"
+    speech_check, speech_model = (data / "models" / file.name for file in (SPEECH_CHECK, MODELS[model]))
+    assert calls == [(speech_check, speech_model, hints, "de", data / "measurement.txt")]
+    assert f"Measurement: {data / 'measurement.txt'}\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("model", "hints"), [("cohere-transcribe-2.0", []), ("whisper-large-v3-turbo", ["Anna"])])
+def test_main_when_a_model_is_loaded_prepares_it_with_the_settings_and_says_that_it_may_take_time(
+    model: str, hints: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_engine_settings(tmp_path, model)
+    (tmp_path / "line.wav").touch()
+    prepared = []
+
+    def refuse(_: Path, __: Path, names: list[str], language: str) -> None:
+        prepared.append((names, language))
+        raise TranscribeError("no engine in this test")
+
+    monkeypatch.setattr(cli, "load_engine", refuse)
+
+    with pytest.raises(SystemExit, match="no engine in this test"):
+        run(monkeypatch, tmp_path, "transcribe", str(tmp_path))
+
+    assert prepared == [(hints, "de")]
+    assert f"Loading {model}. The first start" in capsys.readouterr().out
+
+
+def test_main_when_compare_is_given_runs_all_models_and_corrects_names_only_for_cohere(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     data = tmp_path / ".local" / "share" / "gangolf-audio"
     write_wav(data / "recordings" / "1.wav", numpy.zeros(16_000, numpy.float32))
-    (data / "reference.txt").write_text("Der rote Ball rollt")
+    (data / "reference.txt").write_text("Gangolf opens DiVoid now")
     (data / "models").mkdir()
     for file in (SPEECH_CHECK, *MODELS.values()):
         (data / "models" / file.name).touch()
 
-    def load_engine(speech_check: Path, model: Path) -> Engine:
+    def load_engine(speech_check: Path, model: Path, names: list[str], language: str) -> Engine:
         check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
-        session = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(text="Der rote Ball", language="de"))
+        session = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(text="Gangolf opens Devoid now", language="en"))
         return Engine(check, session, f"a card with {model.name}")
 
     monkeypatch.setattr(cli, "load_engine", load_engine)
@@ -251,7 +300,9 @@ def test_main_when_compare_is_given_runs_all_models_over_the_kept_recordings(
 
     report = (data / "comparison.txt").read_text()
     for model, file in MODELS.items():
-        assert f"{model}: setup unclear 1 of 4 words wrong (25%)" in report
+        wrong, text = ("1", "Gangolf opens Devoid now") if file.takes_names else ("0", "Gangolf opens DiVoid now")
+        assert f"{model}: setup unclear {wrong} of 4 words wrong" in report
+        assert f"\n{model}: {text}\n" in report
         assert f"  on a card with {file.name}\n" in report
     assert capfd.readouterr().out.splitlines()[-1] == f"Comparison, to paste or send: {data / 'comparison.txt'}"
 
@@ -281,7 +332,7 @@ def test_main_when_transcribe_is_given_corrects_names_only_for_a_model_that_take
         given.append(vocabulary)
         return SimpleNamespace(text="Gangolf opens Devoid", language="en")
 
-    def load_engine(speech_check: Path, model: Path) -> Engine:
+    def load_engine(speech_check: Path, model: Path, hints: list[str], language: str) -> Engine:
         check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
         return Engine(check, SimpleNamespace(run=recognise), "a card")
 

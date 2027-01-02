@@ -4,6 +4,11 @@ import re
 from difflib import SequenceMatcher
 
 
+def vocabularies(names: list[str]) -> list[list[str]]:
+    """Return the name lists one recording can be run with: all names, then none for the guard."""
+    return [names, []] if names else [[]]
+
+
 def contains_name(text: str, names: list[str]) -> bool:
     """Whether a text contains one of the names."""
     return any(is_name for _, is_name in _tokens(text, names))
