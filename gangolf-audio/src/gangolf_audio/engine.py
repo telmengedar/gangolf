@@ -1,18 +1,38 @@
 """The speech engine on the best device."""
 
 import ctypes
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy
 import transcribe_cpp
-from transcribe_cpp import BackendDevice, Model, Session, TranscribeError, VadSession
+from transcribe_cpp import BackendDevice, Model, OutputTruncated, Result, Session, TranscribeError, VadSession
 
 from gangolf_audio.audio import MODEL_RATE
 
 CONTEXT_TOKENS = 4096
+PREPARED_SECONDS = (5, 10, 20, 30, 60, 90, 120)
 GIGABYTE = 10**9
 VULKAN_LIBRARY = "libvulkan.so.1"
+
+
+class PreparedSession:
+    """A session that fills recordings up with silence to a few lengths, each of which it has run once before."""
+
+    def __init__(self, session: Session, names: list[str]) -> None:
+        self._session = session
+        for seconds in PREPARED_SECONDS:
+            for vocabulary in (names, []):
+                with suppress(OutputTruncated):
+                    self.run(numpy.zeros(seconds * MODEL_RATE, numpy.float32), vocabulary=vocabulary)
+
+    def run(self, samples: numpy.ndarray, *, language: str | None = None, vocabulary: list[str]) -> Result:
+        """Transcribe one recording."""
+        lengths = (seconds * MODEL_RATE for seconds in PREPARED_SECONDS)
+        length = next((length for length in lengths if length >= len(samples)), len(samples))
+        filled = numpy.pad(samples, (0, length - len(samples)))
+        return self._session.run(filled, language=language, vocabulary=vocabulary)
 
 
 @dataclass(frozen=True)
@@ -20,7 +40,7 @@ class Engine:
     """The loaded speech check and model, and where the model runs."""
 
     speech_check: VadSession
-    session: Session
+    session: Session | PreparedSession
     device: str
 
 
@@ -29,7 +49,7 @@ def choose_gpu(devices: list[BackendDevice]) -> BackendDevice | None:
     return next((device for device in devices if device.device_type == "gpu"), None)
 
 
-def load_engine(speech_check: Path, model: Path) -> Engine:
+def load_engine(speech_check: Path, model: Path, names: list[str]) -> Engine:
     """Load the speech check on the CPU and the model on the separate GPU, else on the CPU."""
     transcribe_cpp.set_log_callback(None)
     check = Model(speech_check, backend="cpu").vad_session()
@@ -37,7 +57,7 @@ def load_engine(speech_check: Path, model: Path) -> Engine:
     if gpu is None:
         return Engine(check, _open_on_cpu(model), f"the CPU ({_missing_gpu_reason()})")
     try:
-        session, free = _open_on_gpu(model, gpu)
+        session, free = _prepare_on_gpu(model, gpu, names)
     except TranscribeError as error:
         return Engine(check, _open_on_cpu(model), f"the CPU (loading on {gpu.description} failed: {error})")
     memory = f"{gpu.memory_free / GIGABYTE:.1f} GB before loading, {free / GIGABYTE:.1f} GB after"
@@ -56,8 +76,7 @@ def _open_on_cpu(path: Path) -> Session:
     return Model(path, backend="cpu").session(n_ctx=CONTEXT_TOKENS)
 
 
-def _open_on_gpu(path: Path, gpu: BackendDevice) -> tuple[Session, int]:
+def _prepare_on_gpu(path: Path, gpu: BackendDevice, names: list[str]) -> tuple[PreparedSession, int]:
     model = Model(path, device=gpu)
-    session = model.session(n_ctx=CONTEXT_TOKENS)
-    session.run(numpy.zeros(MODEL_RATE, numpy.float32))
+    session = PreparedSession(model.session(n_ctx=CONTEXT_TOKENS), names)
     return session, model.device.memory_free

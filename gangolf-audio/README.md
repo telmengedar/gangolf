@@ -69,6 +69,8 @@ uv run --project gangolf-audio gangolf-audio
 
 The first start downloads Python packages and the speech model (1.7 GB). Later starts use the files on disk.
 
+Each start then runs the model over silence of several lengths, so that the graphics card translates its programs before you speak and not during a line. This can take a few minutes the first time. On the graphics card, each recording is filled up with silence to one of these lengths: 5, 10, 20, 30, 60, 90 or 120 seconds.
+
 It works when these two lines appear, with your graphics card and your numbers:
 
 ```
@@ -94,6 +96,16 @@ Selene: sent
 ```
 
 The seconds are the time the transcription took. If there was no speech, nothing is sent.
+
+## When lines take long
+
+End the tool and run this once. It takes about five minutes or more, needs no microphone and sends nothing:
+
+```
+uv run --project gangolf-audio gangolf-audio measure
+```
+
+It writes `~/.local/share/gangolf-audio/measurement.txt`. The file holds waiting times for silence, the versions of engine and driver, and the name and free memory of the graphics card. It has no speech, no names from the settings and no API keys.
 
 ## When a line is not sent
 
@@ -151,7 +163,7 @@ Each run writes a table `transcripts-<model>.csv` into the folder. Put the best 
 
 These points could not be checked without the laptop:
 
-1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat once his server side is installed.
+1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat.
 2. The `Model` line names the RTX 4050 and the video memory. Let OBS record beside it and look for dropped frames in its statistics.
 3. Compare the models as described above.
 

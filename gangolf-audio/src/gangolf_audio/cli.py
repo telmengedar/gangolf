@@ -15,6 +15,7 @@ from gangolf_audio.folder import find_recordings, transcribe_recordings
 from gangolf_audio.hidden_input import hidden_input
 from gangolf_audio.live import Live
 from gangolf_audio.login import log_in
+from gangolf_audio.measurement import measure
 from gangolf_audio.microphone import load_sounddevice
 from gangolf_audio.models import HUGGING_FACE, MODELS, SPEECH_CHECK, ModelStore
 from gangolf_audio.sender import Sender
@@ -32,6 +33,8 @@ def main() -> None:
         display.configuration(path)
         if arguments.command == "transcribe":
             _transcribe_folder(arguments.folder, arguments.model or configuration.model, configuration, display)
+        elif arguments.command == "measure":
+            _measure(configuration, display)
         elif arguments.command == "setup":
             _log_in(configuration.targets, display)
         elif arguments.command == "login":
@@ -52,6 +55,7 @@ def _parse() -> argparse.Namespace:
     transcribe = commands.add_parser("transcribe", help="transcribe every WAV file of a folder")
     transcribe.add_argument("folder", type=Path)
     transcribe.add_argument("--model", choices=MODELS)
+    commands.add_parser("measure", help="measure the waiting times of the model with silence and write them to a file")
     commands.add_parser("setup", help="ask for the API keys of all targets, check and store them")
     login = commands.add_parser("login", help="do the same for one target")
     login.add_argument("target")
@@ -97,11 +101,23 @@ def _transcribe_folder(folder: Path, model: str, configuration: Configuration, d
     transcribe_recordings(recordings, folder / f"transcripts-{model}.csv", transcriber, display)
 
 
+def _measure(configuration: Configuration, display: Display) -> None:
+    report = _data_folder() / "measurement.txt"
+    measure(*_fetch(configuration.model, display), configuration.names, report, display)
+    display.measured(report)
+
+
 def _load(model: str, configuration: Configuration, display: Display) -> Transcriber:
-    store = ModelStore(_data_folder() / "models", HUGGING_FACE, display.download)
-    engine = load_engine(store.fetch(SPEECH_CHECK), store.fetch(MODELS[model]))
+    speech_check, speech_model = _fetch(model, display)
+    display.loading(model)
+    engine = load_engine(speech_check, speech_model, configuration.names)
     display.model(model, engine.device)
     return Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
+
+
+def _fetch(model: str, display: Display) -> tuple[Path, Path]:
+    store = ModelStore(_data_folder() / "models", HUGGING_FACE, display.download)
+    return store.fetch(SPEECH_CHECK), store.fetch(MODELS[model])
 
 
 def _api_keys() -> ApiKeys:
