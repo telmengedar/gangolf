@@ -38,7 +38,7 @@ def test_microphone_when_opened_reports_blocks_of_the_chosen_source(
 
 
 @pytest.mark.parametrize("wanted", ["", "pipewire", "default"])
-def test_microphone_when_the_system_default_is_wanted_leaves_the_choice_to_pipewire(
+def test_microphone_when_the_system_default_is_wanted_asks_for_it_by_target(
     wanted: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     arguments = install(monkeypatch, tmp_path, laptop(EFFECT), PLAY)
@@ -47,10 +47,9 @@ def test_microphone_when_the_system_default_is_wanted_leaves_the_choice_to_pipew
     microphone.close()
 
     assert microphone.name == "SC450USB Voice Effects (effect or virtual, no microphone)"
-    given = arguments.read_text()
-    assert "--format=s16" in given
-    assert "--target" not in given
-    assert "dont-reconnect" not in given
+    given = json.loads(arguments.read_text())
+    assert [argument for argument in given if argument.startswith("--target")] == ["--target=-1"]
+    assert not any("dont-reconnect" in argument for argument in given)
 
 
 @pytest.mark.parametrize("recording", ["time.sleep(60)", "print('error text')"])

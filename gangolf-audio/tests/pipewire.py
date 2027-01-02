@@ -17,8 +17,16 @@ def source(name: str, description: str, **properties: object) -> dict:
 
 def default_source(name: str) -> dict:
     """The system default as pw-dump shows it."""
-    entry = {"subject": 0, "key": "default.audio.source", "type": "Spa:String:JSON", "value": {"name": name}}
-    return {"type": "PipeWire:Interface:Metadata", "metadata": [entry]}
+    values = {
+        "default.configured.audio.sink": "configured speakers",
+        "default.configured.audio.source": "configured microphone",
+        "default.audio.sink": "other speakers",
+        "default.audio.source": name,
+    }
+    entries = [
+        {"subject": 0, "key": key, "type": "Spa:String:JSON", "value": {"name": value}} for key, value in values.items()
+    ]
+    return {"type": "PipeWire:Interface:Metadata", "metadata": entries}
 
 
 def laptop(default: str) -> list[dict]:

@@ -13,6 +13,7 @@ from gangolf_audio.sources import SYSTEM_DEFAULT, find_source
 RATE = 48_000
 BLOCK_SAMPLES = 1024
 FIRST_SOUND_SECONDS = 3
+FOLLOW_DEFAULT = "-1"
 
 
 class Microphone:
@@ -22,14 +23,15 @@ class Microphone:
         source = find_source(wanted)
         self.name = source.label
         self._heard = heard
-        fixed = []
-        if wanted not in SYSTEM_DEFAULT:
-            fixed = [f"--target={source.name}", "--properties={ node.dont-reconnect = true }"]
+        if wanted in SYSTEM_DEFAULT:
+            target = [f"--target={FOLLOW_DEFAULT}"]
+        else:
+            target = [f"--target={source.name}", "--properties={ node.dont-reconnect = true }"]
         self._first_sound = Event()
         self._process = subprocess.Popen(
             [
                 "pw-record",
-                *fixed,
+                *target,
                 f"--rate={RATE}",
                 "--channels=1",
                 "--format=s16",
