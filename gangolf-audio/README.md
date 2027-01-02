@@ -105,7 +105,7 @@ End the tool and run this once. It takes about five minutes or more, needs no mi
 uv run --project gangolf-audio gangolf-audio measure
 ```
 
-It writes `~/.local/share/gangolf-audio/measurement.txt`. The file holds waiting times for silence, the versions of engine and driver, and the name and free memory of the graphics card. It has no speech, no names from the settings and no API keys.
+It writes `~/.local/share/gangolf-audio/measurement.txt`. The file holds waiting times for silence, the versions of engine and driver, and the name and free memory of the graphics card. Each time is written at once, so the file is useful even if a part says `ENDED EARLY` or you stop with Ctrl+C. It has no speech, no names from the settings and no API keys.
 
 ## When a line is not sent
 

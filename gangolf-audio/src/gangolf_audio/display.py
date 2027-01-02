@@ -115,6 +115,10 @@ class Display:
         """Name the part of the measurement that is running."""
         self._line(f"Measuring: {title}")
 
+    def measuring_ended_early(self, title: str) -> None:
+        """Say that a part of the measurement did not reach its end."""
+        self._line(f"ENDED EARLY: {title}. The times until then are kept")
+
     def measured(self, path: Path) -> None:
         """Name the file with the measured times."""
         self._line(f"Measurement: {path}")

@@ -103,14 +103,14 @@ def _transcribe_folder(folder: Path, model: str, configuration: Configuration, d
 
 def _measure(configuration: Configuration, display: Display) -> None:
     report = _data_folder() / "measurement.txt"
-    measure(*_fetch(configuration.model, display), configuration.names, report, display)
+    measure(*_fetch(configuration.model, display), configuration.names, configuration.language, report, display)
     display.measured(report)
 
 
 def _load(model: str, configuration: Configuration, display: Display) -> Transcriber:
     speech_check, speech_model = _fetch(model, display)
     display.loading(model)
-    engine = load_engine(speech_check, speech_model, configuration.names)
+    engine = load_engine(speech_check, speech_model, configuration.names, configuration.language)
     display.model(model, engine.device)
     return Transcriber(engine.speech_check, engine.session, configuration.names, configuration.language)
 

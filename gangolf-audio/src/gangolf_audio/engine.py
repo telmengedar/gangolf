@@ -10,6 +10,7 @@ import transcribe_cpp
 from transcribe_cpp import BackendDevice, Model, OutputTruncated, Result, Session, TranscribeError, VadSession
 
 from gangolf_audio.audio import MODEL_RATE
+from gangolf_audio.config import forced_language
 
 CONTEXT_TOKENS = 4096
 PREPARED_SECONDS = (5, 10, 20, 30, 60, 90, 120)
@@ -18,14 +19,15 @@ VULKAN_LIBRARY = "libvulkan.so.1"
 
 
 class PreparedSession:
-    """A session that fills recordings up with silence to a few lengths, each of which it has run once before."""
+    """A session that fills recordings up with silence to a few lengths, which it runs once at the start."""
 
-    def __init__(self, session: Session, names: list[str]) -> None:
+    def __init__(self, session: Session, names: list[str], language: str | None) -> None:
         self._session = session
-        for seconds in PREPARED_SECONDS:
-            for vocabulary in (names, []):
-                with suppress(OutputTruncated):
-                    self.run(numpy.zeros(seconds * MODEL_RATE, numpy.float32), vocabulary=vocabulary)
+        try:
+            for seconds in PREPARED_SECONDS:
+                self._prepare(seconds, names, language)
+        except TranscribeError:
+            self._prepare(PREPARED_SECONDS[0], names, language)
 
     def run(self, samples: numpy.ndarray, *, language: str | None = None, vocabulary: list[str]) -> Result:
         """Transcribe one recording."""
@@ -33,6 +35,11 @@ class PreparedSession:
         length = next((length for length in lengths if length >= len(samples)), len(samples))
         filled = numpy.pad(samples, (0, length - len(samples)))
         return self._session.run(filled, language=language, vocabulary=vocabulary)
+
+    def _prepare(self, seconds: int, names: list[str], language: str | None) -> None:
+        for vocabulary in (names, []):
+            with suppress(OutputTruncated):
+                self.run(numpy.zeros(seconds * MODEL_RATE, numpy.float32), language=language, vocabulary=vocabulary)
 
 
 @dataclass(frozen=True)
@@ -49,7 +56,7 @@ def choose_gpu(devices: list[BackendDevice]) -> BackendDevice | None:
     return next((device for device in devices if device.device_type == "gpu"), None)
 
 
-def load_engine(speech_check: Path, model: Path, names: list[str]) -> Engine:
+def load_engine(speech_check: Path, model: Path, names: list[str], language: str) -> Engine:
     """Load the speech check on the CPU and the model on the separate GPU, else on the CPU."""
     transcribe_cpp.set_log_callback(None)
     check = Model(speech_check, backend="cpu").vad_session()
@@ -57,7 +64,7 @@ def load_engine(speech_check: Path, model: Path, names: list[str]) -> Engine:
     if gpu is None:
         return Engine(check, _open_on_cpu(model), f"the CPU ({_missing_gpu_reason()})")
     try:
-        session, free = _prepare_on_gpu(model, gpu, names)
+        session, free = _prepare_on_gpu(model, gpu, names, forced_language(language))
     except TranscribeError as error:
         return Engine(check, _open_on_cpu(model), f"the CPU (loading on {gpu.description} failed: {error})")
     memory = f"{gpu.memory_free / GIGABYTE:.1f} GB before loading, {free / GIGABYTE:.1f} GB after"
@@ -76,7 +83,9 @@ def _open_on_cpu(path: Path) -> Session:
     return Model(path, backend="cpu").session(n_ctx=CONTEXT_TOKENS)
 
 
-def _prepare_on_gpu(path: Path, gpu: BackendDevice, names: list[str]) -> tuple[PreparedSession, int]:
+def _prepare_on_gpu(
+    path: Path, gpu: BackendDevice, names: list[str], language: str | None
+) -> tuple[PreparedSession, int]:
     model = Model(path, device=gpu)
-    session = PreparedSession(model.session(n_ctx=CONTEXT_TOKENS), names)
+    session = PreparedSession(model.session(n_ctx=CONTEXT_TOKENS), names, language)
     return session, model.device.memory_free
