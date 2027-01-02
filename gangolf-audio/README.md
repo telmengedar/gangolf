@@ -118,6 +118,8 @@ The seconds are the time the transcription took. `cohere-transcribe-2.0` does no
 
 ## Two voices for the stream
 
+**Selene and Gangolf speak with AI voices.** They are computed by a speech model; no person is speaking. The sources and licences are named below the settings of the voices.
+
 The tool can speak, with one voice for Selene and one for Gangolf. The voices are computed on two CPUs of this laptop, not on the graphics card. For now it speaks what you give the command `say`; the answers are not read out by themselves yet.
 
 **Choose the output once:**
@@ -167,7 +169,7 @@ Not everything is read out. A text that looks like it holds a key or token is no
 | `the output … is not there` | Plug it in, or run `outputs` again |
 | `the sound could not be played on …` | The output went away while the voice was playing |
 
-The speech model is [Pokka](https://github.com/bgub/pokka) (Apache-2.0). It contains the Mimi codec by Kyutai (CC-BY-4.0). The voices `en-gb-f` and `en-us-m2` come from the VCTK corpus of the CSTR, University of Edinburgh (speakers p229 and p363, CC-BY-4.0), the German voice `de` from Thorsten-Voice (CC-BY-4.0). These licences ask for a credit: name them where your stream names its sources. Another voice has its own source, see the model's [voice list](https://huggingface.co/bgub/pokka).
+The speech model is [Pokka](https://github.com/bgub/pokka) by bgub (Apache-2.0). It contains the Mimi codec by Kyutai (CC-BY-4.0). The voices `en-gb-f` and `en-us-m2` come from the CSTR VCTK Corpus by Christophe Veaux, Junichi Yamagishi and Kirsten MacDonald, University of Edinburgh (speakers p229 and p363, enhanced copies from `kyutai/tts-voices`, CC-BY-4.0), the German voice `de` from Thorsten-Voice by Thorsten Müller (`TV-24kHz-Neutral`, CC-BY-4.0; his original releases are CC0). These licences ask for a credit: name them where your stream names its sources. Another voice has its own source, see the model's [voice list](https://huggingface.co/bgub/pokka).
 
 ## When lines take long
 
