@@ -23,17 +23,17 @@ class FakeSession:
 
 
 class FakeSpeechCheck:
-    """A speech check with a fixed answer."""
+    """A speech check that hears one piece of speech of a fixed length."""
 
-    def __init__(self, has_speech: bool) -> None:
-        self._segments = ("speech",) if has_speech else ()
+    def __init__(self, speech_ms: int) -> None:
+        self._speech_ms = speech_ms
 
     def run(self, samples: numpy.ndarray, *, min_speech_ms: int) -> SimpleNamespace:
-        return SimpleNamespace(segments=self._segments)
+        return SimpleNamespace(segments=("speech",) if self._speech_ms >= min_speech_ms else ())
 
 
-def transcriber(session: FakeSession, language: str = "auto", has_speech: bool = True) -> Transcriber:
-    return Transcriber(FakeSpeechCheck(has_speech), session, NAMES, language)
+def transcriber(session: FakeSession, language: str = "auto", speech_ms: int = 1_000) -> Transcriber:
+    return Transcriber(FakeSpeechCheck(speech_ms), session, NAMES, language)
 
 
 def samples() -> numpy.ndarray:
@@ -43,8 +43,14 @@ def samples() -> numpy.ndarray:
 def test_transcribe_when_there_is_no_speech_does_not_call_the_model() -> None:
     session = FakeSession({})
 
-    assert transcriber(session, has_speech=False).transcribe(samples()) is None
+    assert transcriber(session, speech_ms=0).transcribe(samples()) is None
     assert session.calls == []
+
+
+def test_transcribe_when_a_word_lasts_only_a_tenth_of_a_second_returns_it() -> None:
+    session = FakeSession({(None, True): ("No", "en")})
+
+    assert transcriber(session, speech_ms=100).transcribe(samples()).text == "No"
 
 
 def test_transcribe_when_text_has_no_name_runs_the_model_once() -> None:

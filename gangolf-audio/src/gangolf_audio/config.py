@@ -1,5 +1,6 @@
 """The configuration file."""
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,10 @@ from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
 
 LANGUAGES = ("auto", "de", "en")
+TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
+KIND_SETTINGS = {"divoid": {"recipient": int, "subject": str}, "gangolf": {}}
+ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(/[\w.~%/-]*)?", re.ASCII)
+LAST_PORT = 65_535
 
 DEFAULT_CONFIGURATION = """\
 model = "qwen3-asr-1.7b"
@@ -19,19 +24,29 @@ keep_recordings = false
 [[targets]]
 name = "Selene"
 key = "F8"
+kind = "divoid"
+address = "https://divoid.mamgo.io/api"
+recipient = 2
+subject = "[teams] voice"
 
 [[targets]]
 name = "Gangolf"
 key = "F9"
+kind = "gangolf"
+address = "http://gangolf:8092/api"
 """
 
 
 @dataclass(frozen=True)
 class Target:
-    """A receiver of speech and the key that selects it."""
+    """A receiver of speech, the key that selects it and the server that takes its lines."""
 
     name: str
     key: str
+    kind: str
+    address: str
+    recipient: int = 0
+    subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -71,16 +86,39 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: language must be one of {', '.join(LANGUAGES)}")
     if not all(isinstance(name, str) for name in settings["names"]):
         raise ToolError(f"{path}: names must be a list of texts")
-    return Configuration(**(settings | {"targets": _targets(path, settings["targets"])}))
+    return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
 
 
-def _targets(path: Path, tables: list[dict[str, str]]) -> list[Target]:
-    try:
-        targets = [Target(**table) for table in tables]
-    except TypeError as error:
-        raise ToolError(f"{path}: each target needs a name and a key, and nothing else") from error
-    if not targets or not all(isinstance(text, str) and text for target in targets for text in (target.name, target.key)):
-        raise ToolError(f"{path}: each target needs a name and a key, and nothing else")
+def _targets(path: Path, tables: list[dict], defaults: list[dict]) -> list[Target]:
+    targets = [_target(path, table, defaults) for table in tables]
+    if not targets:
+        raise ToolError(f"{path}: targets must have at least one target")
     if len({target.key for target in targets}) < len(targets):
         raise ToolError(f"{path}: two targets use the same key")
+    if len({target.name for target in targets}) < len(targets):
+        raise ToolError(f"{path}: two targets have the same name")
     return targets
+
+
+def _target(path: Path, table: dict, defaults: list[dict]) -> Target:
+    if not isinstance(table, dict):
+        raise ToolError(f"{path}: targets must look like the default ones")
+    settings = table
+    if "kind" not in table:
+        settings = next((default for default in defaults if default["name"] == table.get("name")), {}) | table
+    if settings.get("kind") not in list(KIND_SETTINGS):
+        raise ToolError(f"{path}: the kind of a target must be one of {', '.join(KIND_SETTINGS)}")
+
+    expected = TARGET_SETTINGS | KIND_SETTINGS[settings["kind"]]
+    if settings.keys() != expected.keys() or not all(
+        type(settings[setting]) is expected[setting] and settings[setting] for setting in expected
+    ):
+        raise ToolError(f"{path}: a target of kind {settings['kind']} needs {', '.join(expected)}, and nothing else")
+    if not _is_address(settings["address"]):
+        raise ToolError(f"{path}: the address of {settings['name']} must look like http://server:8092/api")
+    return Target(**settings)
+
+
+def _is_address(text: str) -> bool:
+    address = ADDRESS.fullmatch(text)
+    return address is not None and int(address["port"] or 0) <= LAST_PORT

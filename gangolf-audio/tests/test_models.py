@@ -44,6 +44,17 @@ def test_fetch_when_missing_downloads_and_shows_progress(address: str, tmp_path:
     assert list(path.parent.iterdir()) == [path]
 
 
+def test_fetch_when_the_download_runs_has_no_file_at_the_final_path(address: str, tmp_path: Path) -> None:
+    files: list[list[str]] = []
+
+    def look(*_: object) -> None:
+        files.append([path.name for path in tmp_path.iterdir()])
+
+    ModelStore(tmp_path, address, look).fetch(model_file())
+
+    assert files == [["model.gguf.part"]]
+
+
 def test_fetch_when_the_hash_is_wrong_is_refused_and_leaves_no_file(address: str, tmp_path: Path) -> None:
     progress: list[tuple[str, int, int]] = []
 

@@ -5,6 +5,8 @@ import pytest
 from gangolf_audio.config import Target, load_configuration
 from gangolf_audio.errors import ToolError
 
+GANGOLF = '[[targets]]\nname = "A"\nkey = "F7"\nkind = "gangolf"\naddress = "http://a:1/api"\n'
+
 
 def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> None:
     path = tmp_path / "gangolf-audio" / "config.toml"
@@ -15,7 +17,10 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
     assert load_configuration(path) == configuration
     assert configuration.model == "qwen3-asr-1.7b"
     assert configuration.keep_recordings is False
-    assert configuration.targets == [Target("Selene", "F8"), Target("Gangolf", "F9")]
+    assert configuration.targets == [
+        Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),
+        Target("Gangolf", "F9", "gangolf", "http://gangolf:8092/api"),
+    ]
 
 
 def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tmp_path: Path) -> None:
@@ -25,7 +30,9 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
     configuration = load_configuration(path)
 
     assert configuration.names == []
-    assert configuration.targets == [Target("Selene", "Pause")]
+    assert configuration.targets == [
+        Target("Selene", "Pause", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice")
+    ]
     assert configuration.language == "auto"
 
 
@@ -38,10 +45,26 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ('model = "other"', "model must be one of qwen3-asr-1.7b, whisper-large-v3-turbo, cohere-transcribe-2.0"),
         ('language = "fr"', "language must be one of auto, de, en"),
         ("names = [1]", "names must be a list of texts"),
-        ("targets = []", "each target needs a name and a key"),
-        ('[[targets]]\nname = "Selene"', "each target needs a name and a key"),
-        ('[[targets]]\nname = "Selene"\nkey = 8', "each target needs a name and a key"),
-        ('[[targets]]\nname = "A"\nkey = "F8"\n[[targets]]\nname = "B"\nkey = "F8"', "two targets use the same key"),
+        ("targets = []", "targets must have at least one target"),
+        ("targets = [1]", "targets must look like the default ones"),
+        ('[[targets]]\nname = "A"\nkey = "F8"', "the kind of a target must be one of divoid, gangolf"),
+        (GANGOLF.replace('"gangolf"', '"slack"'), "the kind of a target must be one of divoid, gangolf"),
+        (GANGOLF.replace('"gangolf"', '"divoid"'), "needs name, key, kind, address, recipient, subject"),
+        (GANGOLF + "recipient = 2\n", "a target of kind gangolf needs name, key, kind, address, and nothing else"),
+        (GANGOLF.replace('"F7"', "7"), "a target of kind gangolf needs name, key, kind, address"),
+        (GANGOLF.replace('"F7"', '""'), "a target of kind gangolf needs name, key, kind, address"),
+        ('[[targets]]\nname = "Selene"\nrecipient = "2"', "a target of kind divoid needs"),
+        (GANGOLF.replace("http://", ""), "the address of A must look like"),
+        (GANGOLF.replace("http://a", "http://"), "the address of A must look like"),
+        (GANGOLF.replace(":1", ":port"), "the address of A must look like"),
+        (GANGOLF.replace("/api", "/a pi"), "the address of A must look like"),
+        (GANGOLF.replace("/api", "/äpi"), "the address of A must look like"),
+        (GANGOLF.replace("/api", "/api?a=b"), "the address of A must look like"),
+        (GANGOLF.replace("http://a", "http://a..b"), "the address of A must look like"),
+        (GANGOLF.replace("http://a", "http://" + "a" * 64), "the address of A must look like"),
+        (GANGOLF.replace(":1", ":65536"), "the address of A must look like"),
+        (GANGOLF + GANGOLF.replace('"A"', '"B"'), "two targets use the same key"),
+        (GANGOLF + GANGOLF.replace('"F7"', '"F8"'), "two targets have the same name"),
     ],
 )
 def test_load_configuration_when_a_setting_is_wrong_names_it(written: str, message: str, tmp_path: Path) -> None:
@@ -50,3 +73,21 @@ def test_load_configuration_when_a_setting_is_wrong_names_it(written: str, messa
 
     with pytest.raises(ToolError, match=message):
         load_configuration(path)
+
+
+def test_load_configuration_when_an_address_holds_a_password_does_not_repeat_it(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(GANGOLF.replace("http://a", "http://user:SECRET@a"))
+
+    with pytest.raises(ToolError) as refused:
+        load_configuration(path)
+
+    assert str(refused.value) == f"{path}: the address of A must look like http://server:8092/api"
+
+
+@pytest.mark.parametrize("address", ["http://192.168.0.2:8092/api", "https://divoid.mamgo.io/api/", "http://gangolf"])
+def test_load_configuration_when_an_address_is_usable_keeps_it(address: str, tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(GANGOLF.replace("http://a:1/api", address))
+
+    assert load_configuration(path).targets[0].address == address

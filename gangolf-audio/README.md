@@ -1,6 +1,6 @@
 # Gangolf Audio
 
-Hold a key, speak, release: the text appears in the terminal. The speech is transcribed on this laptop and is not sent anywhere yet.
+Hold a key, speak, release: the text appears in the terminal and is sent to the target of the key. F8 is Selene, F9 is Gangolf. The speech is transcribed on this laptop, only the text leaves it.
 
 It runs on Linux with an X11 session, which is the usual session of Linux Mint.
 
@@ -12,6 +12,38 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
 Open a new terminal afterwards, so that it finds `uv`.
+
+## Store the two API keys once
+
+Do this while you are not streaming: both keys are visible once when they are made.
+
+**Selene.** The key belongs to your own DiVoid user, so that Selene sees who speaks.
+
+1. Open `https://divoid.mamgo.io/api-keys` and choose `Create key`. The page needs administrator rights.
+2. User: you. Rights: only `write`. Ends: `Never`. Create the key and copy it.
+3. Run this from the checkout, paste the key and press Enter. Nothing appears while you paste.
+
+```
+uv run --project gangolf-audio gangolf-audio login Selene
+```
+
+**Gangolf.** The key belongs to user 42 of the Gangolf API. A key of a newly made user does not work, it may not write to the channel `localhost/host`.
+
+1. Make the key. The first line asks for an administrator key of the Gangolf API, also without showing it.
+
+```
+read -rsp "Administrator key: " ADMIN; echo
+curl -sS http://gangolf:8092/api/v3/users/42/tokens -H @<(printf 'Authorization: Bearer %s' "$ADMIN") -H 'Content-Type: application/json' -d '{"name":"Gangolf Audio","scope":"api","permissions":["host"]}'
+unset ADMIN
+```
+
+2. Copy the value of `token` from the answer, without the quotation marks, and store it:
+
+```
+uv run --project gangolf-audio gangolf-audio login Gangolf
+```
+
+The keys are in `~/.config/gangolf-audio/api-keys.json`, which only your user can read. The tool never shows them. `login` again replaces a key, also while the tool runs.
 
 ## Start
 
@@ -44,9 +76,27 @@ Then hold F8, speak and release:
 REC → Selene
 transcribing → Selene
 Selene: Can you open the second task? (en, 0.6 s)
+Selene: sent
 ```
 
-The seconds are the time the transcription took.
+The seconds are the time the transcription took. If there was no speech, nothing is sent.
+
+## When a line is not sent
+
+| Text | Meaning |
+|---|---|
+| `NOT SENT (no API key)` | Store the key with `login`, as described above |
+| `NOT SENT (server not reached)` | Check the network. Gangolf is reachable in the home network only |
+| `NOT SENT (HTTP 401)` or `(HTTP 403)` | The key is wrong, was ended, or may not do this. Make a new one |
+| `UNCLEAR, it may have arrived` | The server may have the line, but did not confirm it. Look at the target before you send it again |
+
+The tool never repeats a line by itself. Such lines stay in `~/.local/share/gangolf-audio/unsent`, one file for each, and the start shows how many there are. This sends all of them once more, also the unclear ones:
+
+```
+uv run --project gangolf-audio gangolf-audio resend
+```
+
+To drop a line instead, delete its file.
 
 ## Settings
 
@@ -59,7 +109,9 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
 | `microphone` | empty: the system default | a part of the device name. Read the note on OBS below first |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
-| `targets` | Selene F8, Gangolf F9 | name and key of each target |
+| `targets` | Selene F8, Gangolf F9 | the targets, see below |
+
+Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf` is the message API of Gangolf. The kind `divoid` is a user of a DiVoid server and also needs `recipient`, the number of the user, and `subject`. A settings file from the version that could not send still works: Selene and Gangolf get the missing values by their names.
 
 **F8 and F9 are debugger keys in many editors.** While the tool runs, it takes its keys away from every other program. If you need them in the editor, set other keys under `targets`, for example `key = "Pause"`. While you hold one of the keys, no other program receives any typing.
 
@@ -85,7 +137,7 @@ Each run writes a table `transcripts-<model>.csv` into the folder. Put the best 
 
 These points could not be checked without the laptop:
 
-1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf.
+1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat once his server side is installed.
 2. The `Model` line names the RTX 4050 and the video memory. Let OBS record beside it and look for dropped frames in its statistics.
 3. Compare the models as described above.
 
