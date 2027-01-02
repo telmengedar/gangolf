@@ -126,7 +126,7 @@ The tool can speak, with one voice for Selene and one for Gangolf, each on its o
 uv run --project gangolf-audio gangolf-audio outputs
 ```
 
-It creates the outputs `Voice Selene` and `Voice Gangolf`, writes `~/.config/pipewire/pipewire.conf.d/50-gangolf-audio.conf` so that they exist after every login, and asks where you listen. Choose the headphones: through loudspeakers the microphone would hear the voices. The names are an example:
+It creates the outputs `Voice Selene` and `Voice Gangolf`, writes `~/.config/pipewire/pipewire.conf.d/50-gangolf-audio.conf` so that they exist after every login, and asks where you listen. Each run replaces that file, also changes you made in it by hand. Choose the headphones: through loudspeakers the microphone would hear the voices. The names are an example:
 
 ```
 Outputs Voice Selene, Voice Gangolf: ready, and written to …
@@ -143,10 +143,20 @@ uv run --project gangolf-audio gangolf-audio say Selene
 uv run --project gangolf-audio gangolf-audio say Gangolf "Good evening, and welcome to the stream."
 ```
 
-Each text gives a line with your own time:
+The model is loaded first, then each text gives a line with its own time. The times are yours:
 
 ```
+Speech model supertonic-3 ready after 1.5 s
 Selene: speaking, first sound after 0.8 s
+```
+
+The time to the first sound does not contain the loading of the model.
+
+**Remove the outputs** by deleting the file and restarting PipeWire, which interrupts all sound for a moment:
+
+```
+rm ~/.config/pipewire/pipewire.conf.d/50-gangolf-audio.conf
+systemctl --user restart pipewire wireplumber
 ```
 
 **Set up OBS once**, with OBS started after the outputs exist:
@@ -156,7 +166,7 @@ Selene: speaking, first sound after 0.8 s
 
 OBS looks for an output only once. If it was running when the outputs were created, or PipeWire was restarted, restart OBS.
 
-Not everything is read out. A text that looks like it holds a key or token is not spoken at all. A sentence with a web address, IP address, e-mail address or file path is left out, as are code blocks and tables. A long text is cut after at most 600 characters. A password made of normal words, or a street address in a sentence, is not recognised.
+Not everything is read out. A text that looks like it holds a key or token is not spoken at all. A sentence with a web address, IP address, e-mail address or file path is left out, as are code blocks and tables. Any name with a dot counts as a web address, so a file name such as `config.toml` leaves its sentence out too; `Node.js` and `ASP.NET` are read. A server name without a dot, a port or a scheme, such as `gangolf/keys`, is not recognised. A long text is cut after at most 600 characters. A password made of normal words, or a street address in a sentence, is not recognised.
 
 | Text | Meaning |
 |---|---|
@@ -208,8 +218,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `corrections` | nine spellings | misheard names and the right ones, see below |
 | `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
-| `speech_model` | `supertonic-3` | the model that speaks |
-| `voices` | `{ Selene = "F3", Gangolf = "M3" }` | the voice of each target, `F1` to `F5` and `M1` to `M5`. A target without a voice is not spoken |
+| `voices` | Selene `F3`, Gangolf `M3`, both `supertonic-3` | the speech model and voice of each target, see below. A target without an entry is not spoken |
 | `listen_on` | empty: you hear nothing | the output you listen on. Set it with the command `outputs` |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
@@ -220,6 +229,14 @@ Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf`
 On some laptops F8 and F9 control media or brightness unless Fn is held. If nothing happens, hold Fn too, or set other keys.
 
 A microphone name from an earlier version, such as `SC450USB: USB Audio (hw:2,0)`, still works and is now shared.
+
+**Voices.** Each target has its own model and voice. There is one model for now, `supertonic-3`, with the voices `F1` to `F5` and `M1` to `M5`:
+
+```
+[voices]
+Selene = { model = "supertonic-3", voice = "F3" }
+Gangolf = { model = "supertonic-3", voice = "M3" }
+```
 
 **Names.** `qwen3-asr-1.7b` and `whisper-large-v3-turbo` take `names` as a hint. `cohere-transcribe-2.0` takes no hints, so the tool corrects its text afterwards: it replaces the misheard spellings listed in `corrections`, and only by a name that is in `names`. Upper and lower case count. These are the defaults:
 

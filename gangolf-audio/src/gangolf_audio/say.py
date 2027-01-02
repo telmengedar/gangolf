@@ -1,13 +1,14 @@
 """Speaking texts in the voice of a target."""
 
 import time
+from pathlib import Path
 
 from gangolf_audio.cleanup import clean_up
 from gangolf_audio.config import Configuration
 from gangolf_audio.display import COMMAND, Display
 from gangolf_audio.errors import ToolError
 from gangolf_audio.language import language_of
-from gangolf_audio.models import ModelStore
+from gangolf_audio.models import HUGGING_FACE, ModelStore
 from gangolf_audio.outputs import list_outputs, voice_output
 from gangolf_audio.player import play
 from gangolf_audio.speech_models import SPEECH_MODELS
@@ -18,7 +19,7 @@ SAMPLES = (
 )
 
 
-def say(speaker: str, texts: list[str], configuration: Configuration, store: ModelStore, display: Display) -> None:
+def say(speaker: str, texts: list[str], configuration: Configuration, models: Path, display: Display) -> None:
     """Clean up texts and speak them on the voice output of the speaker and the listening output."""
     voice = configuration.voices.get(speaker)
     if voice is None:
@@ -34,13 +35,16 @@ def say(speaker: str, texts: list[str], configuration: Configuration, store: Mod
         return
 
     outputs = _outputs(speaker, configuration.listen_on, display)
-    model = SPEECH_MODELS[configuration.speech_model].load(store)
+    loading = time.monotonic()
+    store = ModelStore(models / voice.model, HUGGING_FACE, display.download)
+    model = SPEECH_MODELS[voice.model].load(store)
+    display.speech_model(voice.model, time.monotonic() - loading)
     for text in readable:
         started = time.monotonic()
         failed = play(
             outputs,
             model.sample_rate,
-            model.speak(text, voice, language_of(text)),
+            model.speak(text, voice.voice, language_of(text)),
             lambda: display.speaking(speaker, time.monotonic() - started),
         )
         if outputs[0] in failed:

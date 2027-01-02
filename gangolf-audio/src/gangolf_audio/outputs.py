@@ -11,6 +11,7 @@ from gangolf_audio.sources import pipewire_objects
 FACTORY = "adapter"
 LOWEST_PRIORITY = 1
 ANSWER_SECONDS = 10
+FILE_NOTE = "# Written by gangolf-audio outputs. The next run replaces this file."
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,8 @@ def create_outputs(speakers: list[str], configuration_file: Path) -> None:
     ]
     objects = [{"factory": FACTORY, "args": voice} for voice in voices]
     configuration_file.parent.mkdir(parents=True, exist_ok=True)
-    configuration_file.write_text(f"context.objects = {json.dumps(objects, indent=2)}\n", encoding="utf-8")
+    content = f"{FILE_NOTE}\ncontext.objects = {json.dumps(objects, indent=2)}\n"
+    configuration_file.write_text(content, encoding="utf-8")
     for voice in voices:
         if voice["node.name"] not in present:
             _create(voice)

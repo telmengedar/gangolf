@@ -98,3 +98,93 @@ def test_clean_up_when_the_first_sentence_is_too_long_stops_at_a_word() -> None:
 def test_clean_up_when_nothing_is_left_says_so(text: str) -> None:
     with pytest.raises(ToolError, match="^nothing left to say$"):
         clean_up(text)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "youtu.be/abc",
+        "example.cloud/login",
+        "example.xyz",
+        "pooshit.nl/foo",
+        "müller.versicherung",
+        "example.XN--P1AI",
+        "HTTPS://EXAMPLE.COM/x",
+        "WWW.EXAMPLE.COM",
+        "Https://gangolf.local/keys",
+        "EXAMPLE.NET",
+        "gangolf:8092/api",
+        "gangolf:8092",
+        "localhost:8080",
+        "Localhost/host",
+        "[::1]:8080",
+        "fe80::dead:beef",
+        "node.js/download",
+        "**youtu**.be/abc",
+        "`gangolf`:8092",
+    ],
+)
+def test_clean_up_when_a_sentence_holds_a_web_address_of_any_ending_case_or_port_leaves_it_out(address: str) -> None:
+    assert clean_up(f"Before it. Look at {address} now. After it.") == "Before it. After it."
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "```\npassword = hunter2\n```",
+        "```password = hunter2```",
+        "````\n```\npassword = hunter2\n```\n````",
+        "~~~ password = hunter2 ~~~",
+        "\n> ```\n> password = hunter2\n> ```\n",
+        "\n- ```sh\n  password = hunter2\n  ```",
+        "```\npassword | hunter2\n```",
+    ],
+)
+def test_clean_up_when_a_code_block_stands_anywhere_reads_nothing_of_it_and_the_text_after_it(block: str) -> None:
+    assert clean_up(f"Try this: {block} Done.") == "Try this: Done."
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxa-", "xoxb-", "xoxp-", "xoxr-",
+     "xoxs-", "AKIA", "AIza", "hf_"],
+)
+def test_clean_up_when_a_text_holds_a_known_key_prefix_refuses_it(prefix: str) -> None:
+    with pytest.raises(ToolError, match="^looks like a key$"):
+        clean_up(f"Use {prefix}abcdefgh here.")
+
+
+@pytest.mark.parametrize("text", ["Use sk-**abcdefgh** here.", "Use `AKIA`abcdefgh here."])
+def test_clean_up_when_markup_splits_a_key_refuses_it(text: str) -> None:
+    with pytest.raises(ToolError, match="^looks like a key$"):
+        clean_up(text)
+
+
+@pytest.mark.parametrize("run", ["a1b2c3d4e5f6a1b2c3d4", "abcdefghijklmnopqrs1"])
+def test_clean_up_when_a_run_of_twenty_mixes_letters_and_digits_refuses_it(run: str) -> None:
+    with pytest.raises(ToolError, match="^looks like a key$"):
+        clean_up(f"Use {run} here.")
+
+
+@pytest.mark.parametrize("run", ["a1b2c3d4e5f6a1b2c3d", "12345678901234567890", "abcdefghijklmnopqrst"])
+def test_clean_up_when_a_run_is_short_or_of_one_kind_reads_it(run: str) -> None:
+    assert clean_up(f"Use {run} here.") == f"Use {run} here."
+
+
+def test_clean_up_when_a_text_has_exactly_the_longest_length_keeps_all_of_it() -> None:
+    text = "word " * 119 + "ends."
+
+    assert len(text) == 600
+    assert clean_up(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("<b>Bold</b> and <br/> <span class=\"x\">plain</span>.", "Bold and plain."),
+        ("Read <a href=\"https://example.com\">the notes</a> now.", "Read the notes now."),
+        ("2 * 3 = 6 and 2*3 too, but *this* and **that**.", "2 * 3 = 6 and 2*3 too, but this and that."),
+    ],
+)
+def test_clean_up_when_a_text_has_tags_or_stars_keeps_words_and_sums(text: str, spoken: str) -> None:
+    assert clean_up(text) == spoken

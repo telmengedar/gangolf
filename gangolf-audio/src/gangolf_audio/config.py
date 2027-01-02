@@ -23,9 +23,11 @@ language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
 keep_recordings = false
-speech_model = "supertonic-3"
-voices = { Selene = "F3", Gangolf = "M3" }
 listen_on = ""
+
+[voices]
+Selene = { model = "supertonic-3", voice = "F3" }
+Gangolf = { model = "supertonic-3", voice = "M3" }
 
 [corrections]
 'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
@@ -67,6 +69,14 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Voice:
+    """How a target sounds: a speech model and one of its voices."""
+
+    model: str
+    voice: str
+
+
+@dataclass(frozen=True)
 class Configuration:
     """The settings of the tool."""
 
@@ -76,8 +86,7 @@ class Configuration:
     corrections: dict[str, str]
     microphone: str
     keep_recordings: bool
-    speech_model: str
-    voices: dict[str, str]
+    voices: dict[str, Voice]
     listen_on: str
     targets: list[Target]
 
@@ -112,14 +121,22 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: language must be one of {', '.join(LANGUAGES)}")
     if not all(isinstance(name, str) for name in settings["names"]):
         raise ToolError(f"{path}: names must be a list of texts")
-    if settings["speech_model"] not in SPEECH_MODELS:
-        raise ToolError(f"{path}: speech_model must be one of {', '.join(SPEECH_MODELS)}")
-    voices = SPEECH_MODELS[settings["speech_model"]].voices
-    if not all(voice in voices for voice in settings["voices"].values()):
-        raise ToolError(f"{path}: a voice of {settings['speech_model']} must be one of {', '.join(voices)}")
     if not all(_is_correction(heard, name) for heard, name in settings["corrections"].items()):
         raise ToolError(f"{path}: corrections must be pairs of a regular expression and a name")
-    return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
+    voices = {name: _voice(path, name, table) for name, table in settings["voices"].items()}
+    targets = _targets(path, settings["targets"], defaults["targets"])
+    return Configuration(**(settings | {"voices": voices, "targets": targets}))
+
+
+def _voice(path: Path, name: str, table: object) -> Voice:
+    if not isinstance(table, dict) or table.keys() != {"model", "voice"}:
+        raise ToolError(f"{path}: the voice of {name} needs model and voice, and nothing else")
+    if table["model"] not in list(SPEECH_MODELS):
+        raise ToolError(f"{path}: the model of the voice of {name} must be one of {', '.join(SPEECH_MODELS)}")
+    voices = SPEECH_MODELS[table["model"]].voices
+    if table["voice"] not in voices:
+        raise ToolError(f"{path}: a voice of {table['model']} must be one of {', '.join(voices)}")
+    return Voice(**table)
 
 
 def _is_correction(heard: str, name: object) -> bool:

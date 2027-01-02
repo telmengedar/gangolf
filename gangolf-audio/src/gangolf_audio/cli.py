@@ -131,8 +131,8 @@ def _chosen(question: str, choices: list[Source] | list[Output]) -> Source | Out
 
 def _say(speaker: str, text: str | None, configuration: Configuration, display: Display) -> None:
     _find_target(speaker, configuration)
-    store = ModelStore(_data_folder() / "models" / configuration.speech_model, HUGGING_FACE, display.download)
-    say(speaker, [text] if text is not None else list(SAMPLES), configuration, store, display)
+    texts = [text] if text is not None else list(SAMPLES)
+    say(speaker, texts, configuration, _data_folder() / "models", display)
 
 
 def _log_in(targets: list[Target], display: Display) -> None:

@@ -53,7 +53,7 @@ def test_say_when_the_name_has_no_voice_does_not_speak(
     refuse_to_load(monkeypatch)
     folder = tmp_path / ".config" / "gangolf-audio"
     folder.mkdir(parents=True)
-    (folder / "config.toml").write_text('voices = { Gangolf = "M1" }\n')
+    (folder / "config.toml").write_text('voices = { Gangolf = { model = "supertonic-3", voice = "M1" } }\n')
 
     run(monkeypatch, tmp_path, "say", "Selene", "Hello.")
 

@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy
 import pytest
 
 from fake_speech import FakeSpeech
@@ -70,7 +71,9 @@ def test_outputs_when_run_keeps_the_voices_apart(
     assert loud["headphones"] > 1.5 * RATE
     assert loud["voice-gangolf"] == 0
     assert speech.asked == [("Hello.", "F3", "en")]
-    assert "Selene: speaking, first sound after" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert "Speech model supertonic-3 ready after" in shown
+    assert "Selene: speaking, first sound after" in shown
 
 
 def test_outputs_when_a_device_exists_keeps_the_system_default(
@@ -179,3 +182,25 @@ def test_outputs_when_an_output_cannot_be_created_names_it(monkeypatch: pytest.M
     with pytest.raises(SystemExit, match="Voice Selene could not be created"):
         monkeypatch.setenv("HOME", str(tmp_path))
         run(monkeypatch, "outputs")
+
+
+class Interrupted(FakeSpeech):
+    """Hands over a long tone, lets it start, and is then ended by Ctrl+C."""
+
+    def speak(self, text: str, voice: str, language: str) -> Iterator[numpy.ndarray]:
+        yield from super().speak(text, voice, language)
+        time.sleep(1.5)
+        raise KeyboardInterrupt
+
+
+def test_say_when_interrupted_ends_the_voice_at_once(
+    pipewire: RealPipeWire, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    speech = Interrupted(pieces=20)
+    monkeypatch.setattr(SpeechModel, "load", lambda *_: speech)
+    set_up(monkeypatch, pipewire)
+
+    loud = record(pipewire, tmp_path, ["voice-selene"], lambda: run(monkeypatch, "say", "Selene", "Hello."))
+
+    assert speech.asked
+    assert 0.3 * RATE < loud["voice-selene"] < 4 * RATE

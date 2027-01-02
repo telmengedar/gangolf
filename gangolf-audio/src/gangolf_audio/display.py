@@ -141,6 +141,10 @@ class Display:
         """Say where the voices are heard from now on."""
         self._line(f"You listen on: {name}")
 
+    def speech_model(self, name: str, seconds: float) -> None:
+        """Say how long the speech model took to be ready."""
+        self._line(f"Speech model {name} ready after {seconds:.1f} s")
+
     def speaking(self, speaker: str, seconds: float) -> None:
         """Say that a voice has started, and how long its first sound took."""
         self._line(f"{speaker}: speaking, first sound after {seconds:.1f} s")

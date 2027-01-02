@@ -82,7 +82,9 @@ class RealPipeWire:
     def objects(self) -> list[dict]:
         """Return what pw-dump shows."""
         answer = subprocess.run(["pw-dump"], capture_output=True, timeout=WAIT_SECONDS)
-        return json.loads(answer.stdout) if answer.returncode == 0 and answer.stdout else []
+        if answer.returncode != 0 or not answer.stdout:
+            return []
+        return json.JSONDecoder().raw_decode(answer.stdout.decode())[0]
 
     def outputs(self) -> list[str]:
         """Return the names of all outputs."""
