@@ -1,7 +1,12 @@
-"""The guard against names nobody said."""
+"""Names that are misheard, and the guard against names nobody said."""
 
 import re
 from difflib import SequenceMatcher
+
+
+def vocabularies(names: list[str]) -> list[list[str]]:
+    """Return the name lists one recording can be run with: all names, then none for the guard."""
+    return [names, []] if names else [[]]
 
 
 def contains_name(text: str, names: list[str]) -> bool:
@@ -20,6 +25,19 @@ def adds_name(listed: str, plain: str, names: list[str]) -> bool:
         and any(is_name for _, is_name in listed_tokens[listed_start:listed_end])
         for operation, plain_start, plain_end, listed_start, listed_end in matcher.get_opcodes()
     )
+
+
+def misheard(spelling: str) -> re.Pattern[str]:
+    """Return the pattern that finds a misheard spelling as whole words."""
+    re.compile(spelling)
+    return re.compile(rf"(?<!\w)(?:{spelling})(?!\w)")
+
+
+def correct_names(text: str, corrections: dict[str, str]) -> str:
+    """Return a text in which the right name replaces all whole words that match a misheard spelling."""
+    for heard, name in corrections.items():
+        text = misheard(heard).sub(lambda match: match[0] and name, text)
+    return text
 
 
 def _tokens(text: str, names: list[str]) -> list[tuple[str, bool]]:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
+from gangolf_audio.names import misheard
 from gangolf_audio.speech_models import SPEECH_MODELS
 
 LANGUAGES = ("auto", "de", "en")
@@ -17,7 +18,7 @@ ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(
 LAST_PORT = 65_535
 
 DEFAULT_CONFIGURATION = """\
-model = "qwen3-asr-1.7b"
+model = "cohere-transcribe-2.0"
 language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
@@ -25,6 +26,17 @@ keep_recordings = false
 speech_model = "supertonic-3"
 voices = { Selene = "F3", Gangolf = "M3" }
 listen_on = ""
+
+[corrections]
+'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
+'devoid(?= [0-9])' = "DiVoid"
+DevOrd = "DiVoid"
+Gengolf = "Gangolf"
+GangGov = "Gangolf"
+Gangov = "Gangolf"
+'Gang of(?= Audio\\b|[,.!?](?!\\.))' = "Gangolf"
+'Game of(?= Audio\\b)' = "Gangolf"
+'Celine(?![- ]([^a-zäöü0-9]|(de|di|la|le|van|von) ))' = "Selene"
 
 [[targets]]
 name = "Selene"
@@ -61,6 +73,7 @@ class Configuration:
     model: str
     language: str
     names: list[str]
+    corrections: dict[str, str]
     microphone: str
     keep_recordings: bool
     speech_model: str
@@ -104,7 +117,17 @@ def load_configuration(path: Path) -> Configuration:
     voices = SPEECH_MODELS[settings["speech_model"]].voices
     if not all(voice in voices for voice in settings["voices"].values()):
         raise ToolError(f"{path}: a voice of {settings['speech_model']} must be one of {', '.join(voices)}")
+    if not all(_is_correction(heard, name) for heard, name in settings["corrections"].items()):
+        raise ToolError(f"{path}: corrections must be pairs of a regular expression and a name")
     return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
+
+
+def _is_correction(heard: str, name: object) -> bool:
+    try:
+        pattern = misheard(heard)
+    except (re.error, OverflowError):
+        return False
+    return isinstance(name, str) and not pattern.fullmatch("")
 
 
 def store_setting(path: Path, setting: str, value: str) -> None:
