@@ -8,8 +8,8 @@ from gangolf_audio.config import Target
 from gangolf_audio.display import Display
 from gangolf_audio.message_api import NotReachedError, exchange
 
-OWN_ACCOUNT = {"divoid": "/users/me", "gangolf": "/v3/users/current"}
-WRITE_PERMISSIONS = {"divoid": {"write", "admin"}, "gangolf": {"host", "admin"}}
+CHECK_ROUTES = {"divoid": "/messages?count=1", "gangolf": "/v3/users/current"}
+GANGOLF_SENDING = {"host", "admin"}
 
 
 def log_in(target: Target, api_keys: ApiKeys, display: Display) -> None:
@@ -23,11 +23,11 @@ def log_in(target: Target, api_keys: ApiKeys, display: Display) -> None:
         return
     display.api_key_checking(target.name)
     try:
-        status, answer = exchange(target, api_key, "GET", OWN_ACCOUNT[target.kind])
+        status, answer = exchange(target, api_key, "GET", CHECK_ROUTES[target.kind])
     except NotReachedError:
         doubt = "server not reached"
     else:
-        permissions = _permissions(answer)
+        accepted = _accepted(target.kind, answer)
         if status in (401, 403):
             display.api_key_refused(target.name, f"HTTP {status}")
             return
@@ -35,9 +35,9 @@ def log_in(target: Target, api_keys: ApiKeys, display: Display) -> None:
             doubt = "connection broke before the answer"
         elif status != 200:
             doubt = f"HTTP {status}"
-        elif permissions is None:
+        elif accepted is None:
             doubt = "the server answered something else"
-        elif WRITE_PERMISSIONS[target.kind].isdisjoint(permissions):
+        elif not accepted:
             display.api_key_refused(target.name, "it may not send messages")
             return
         else:
@@ -46,12 +46,14 @@ def log_in(target: Target, api_keys: ApiKeys, display: Display) -> None:
     display.api_key_stored(target.name, doubt)
 
 
-def _permissions(answer: bytes) -> list[str] | None:
+def _accepted(kind: str, answer: bytes) -> bool | None:
     try:
-        account = json.loads(answer)
+        content = json.loads(answer)
     except ValueError:
         return None
-    match account:
-        case {"permissions": [*permissions]}:
-            return [permission for permission in permissions if isinstance(permission, str)]
+    match kind, content:
+        case "divoid", {"result": [*_]}:
+            return True
+        case "gangolf", {"permissions": [*permissions]}:
+            return any(permission in permissions for permission in GANGOLF_SENDING)
     return None
