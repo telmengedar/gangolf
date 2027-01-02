@@ -63,6 +63,11 @@ class Configuration:
     targets: list[Target]
 
 
+def forced_language(setting: str) -> str | None:
+    """Return the language the model must use, or None if it recognises the language."""
+    return None if setting == "auto" else setting
+
+
 def load_configuration(path: Path) -> Configuration:
     """Read the configuration file, writing it with defaults if it is missing."""
     if not path.exists():

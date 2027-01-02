@@ -19,6 +19,10 @@ class Display:
         """Show the progress of a download."""
         self._line(f"Downloading {name}: {received / 10**6:.0f} of {size / 10**6:.0f} MB")
 
+    def loading(self, name: str) -> None:
+        """Say that the model is being loaded and prepared."""
+        self._line(f"Loading {name}. The first start on a graphics card can take a few minutes")
+
     def model(self, name: str, device: str) -> None:
         """Name the loaded model and its device."""
         self._line(f"Model {name} on {device}")
@@ -119,6 +123,18 @@ class Display:
     def microphone_back(self, microphone: str) -> None:
         """Say that audio arrives again."""
         self._line(f"Microphone: {microphone}")
+
+    def measuring(self, title: str) -> None:
+        """Name the part of the measurement that is running."""
+        self._line(f"Measuring: {title}")
+
+    def measuring_ended_early(self, title: str) -> None:
+        """Say that a part of the measurement did not reach its end."""
+        self._line(f"ENDED EARLY: {title}. The times until then are kept")
+
+    def measured(self, path: Path) -> None:
+        """Name the file with the measured times."""
+        self._line(f"Measurement: {path}")
 
     def table(self, path: Path) -> None:
         """Name the written table."""
