@@ -360,7 +360,7 @@ func parseThoughtProcesses(raw string, channels []window.Key, routes map[window.
 			return entryError(thoughtVariable, text, "uses the process of another channel")
 		}
 		for source, targets := range routes {
-			if source != channel && contains(targets, channel) {
+			if source != channel && contains(targets, channel) && contains(routes[source], source) {
 				return entryError(thoughtVariable, text, "channel receives lines from another channel")
 			}
 		}

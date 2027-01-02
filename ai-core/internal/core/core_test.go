@@ -776,7 +776,7 @@ func TestKeyNeverReachesTheLogs(t *testing.T) {
 	defer server.Close()
 	logs := &bytes.Buffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
-	client := messages.New(server.URL, key, "GangolfBot", server.Client(), log)
+	client := messages.New(server.URL, key, "GangolfBot", []window.Key{channel}, server.Client(), log)
 	runner := &fakeRunner{}
 	c := core.New(core.Config{Routes: selfRoutes(channel), BotName: "GangolfBot"}, client, runner, log, func() time.Time { return start })
 

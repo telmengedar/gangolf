@@ -95,6 +95,65 @@ func TestEventFenceTargetsExactCredentialAndBoundedActiveSubscription(t *testing
 	}
 	status(t, appRequest(t, s, "GET", "/api/v3/events/fence", "key.secret", ""), 405)
 }
+func TestEventFenceAcceptsAnyServiceFilterWithBothMessageKindsAndNoChannel(t *testing.T) {
+	both := map[string]bool{"message.created": true, "message.updated": true}
+	for name, tc := range map[string]struct {
+		filter eventFilter
+		want   int
+	}{
+		"no service":      {eventFilter{types: both}, 200},
+		"twitch":          {eventFilter{types: both, service: "Twitch"}, 200},
+		"other service":   {eventFilter{types: both, service: "localhost"}, 200},
+		"channel":         {eventFilter{types: both, service: "localhost", channel: "host"}, 404},
+		"missing created": {eventFilter{types: map[string]bool{"message.updated": true}}, 404},
+		"missing updated": {eventFilter{types: map[string]bool{"message.created": true}}, 404},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, s := newResourceFixture(t)
+			r := httptest.NewRequest("GET", "/api/v3/events", nil)
+			r.Header.Set("Authorization", "Bearer key.secret")
+			p, _, code, _ := s.eventAuthorization(context.Background(), r)
+			if code != 0 {
+				t.Fatal("positive authorization failed")
+			}
+			h := s.eventHub()
+			sub, code := h.subscribe("", tc.filter, nil)
+			if code != 0 || !h.bind(sub, p.UserID) {
+				t.Fatal("positive subscription failed")
+			}
+			defer h.shutdown()
+			h.identify(sub, p, "key.secret")
+			other := addTestKey(f, s, "other", "7", "admin")
+			status(t, fenceRequest(t, s, other, sub.id, fenceTestID), 404)
+			status(t, fenceRequest(t, s, "key.secret", sub.id, fenceTestID), tc.want)
+		})
+	}
+}
+func TestEventFenceRefusesChangedRightsOnAnUnfilteredSubscription(t *testing.T) {
+	f, s := newResourceFixture(t)
+	r := httptest.NewRequest("GET", "/api/v3/events", nil)
+	r.Header.Set("Authorization", "Bearer key.secret")
+	p, _, code, _ := s.eventAuthorization(context.Background(), r)
+	if code != 0 {
+		t.Fatal("positive authorization failed")
+	}
+	h := s.eventHub()
+	sub, code := h.subscribe("", eventFilter{types: map[string]bool{"message.created": true, "message.updated": true}}, nil)
+	if code != 0 || !h.bind(sub, p.UserID) {
+		t.Fatal("positive subscription failed")
+	}
+	defer h.shutdown()
+	h.identify(sub, p, "key.secret")
+	f.legacy.mu.Lock()
+	key := f.legacy.cfg.APIKeys["key"]
+	key.Permissions = []string{"host"}
+	f.legacy.cfg.APIKeys["key"] = key
+	f.legacy.mu.Unlock()
+	status(t, fenceRequest(t, s, "key.secret", sub.id, fenceTestID), 404)
+	if len(sub.queue) != 0 {
+		t.Fatal("denied fence entered stream")
+	}
+}
 func TestMessagePatchPublishesOnlyConfirmedFullUpdatedResource(t *testing.T) {
 	f, s, p, event := inboundFixture(t)
 	event.Message.Text = "  "

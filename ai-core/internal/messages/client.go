@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/telmengedar/gangolf/ai-core/internal/window"
@@ -28,16 +29,22 @@ type Client struct {
 	base, key, bot string
 	http           *http.Client
 	log            *slog.Logger
+	channels       map[window.Key]bool
+	unlisted       sync.Map
 }
 
-// New returns a client identifying its own inbound messages by numeric botID.
-func New(base, key, botID string, httpClient *http.Client, log *slog.Logger) *Client {
+// New returns a client reading the given channels and identifying its own inbound messages by numeric botID.
+func New(base, key, botID string, channels []window.Key, httpClient *http.Client, log *slog.Logger) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: requestTimeout}
 	}
 	bounded := *httpClient
 	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{base: strings.TrimRight(base, "/"), key: key, bot: botID, http: &bounded, log: log}
+	listed := make(map[window.Key]bool, len(channels))
+	for _, channel := range channels {
+		listed[channel] = true
+	}
+	return &Client{base: strings.TrimRight(base, "/"), key: key, bot: botID, http: &bounded, log: log, channels: listed}
 }
 
 type page struct {
@@ -114,7 +121,7 @@ func decimal(value string) bool {
 	return true
 }
 
-// List returns a complete bounded scan of inbound Twitch observations.
+// List returns a complete bounded scan of inbound observations.
 func (c *Client) List(ctx context.Context, from time.Time) ([]window.Line, error) {
 	lines := make([]window.Line, 0)
 	err := c.Sync(ctx, from, func(frame Frame) error {

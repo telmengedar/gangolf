@@ -66,7 +66,7 @@ func (c *Client) decode(message wireMessage) (window.Line, bool, error) {
 		return window.Line{}, false, errors.New("message API malformed resource")
 	}
 
-	if message.Service != "Twitch" || message.User.Service != "Twitch" || !decimal(message.User.ServiceID) || !decimal(message.Channel) || message.Source == nil || message.Source.Kind != "twitch" || message.Source.Transport != nil && *message.Source.Transport != "irc" || message.Delivery != nil {
+	if !inbound(message) {
 		return window.Line{}, false, nil
 	}
 	stamp, ok := parseTime(message.Time)
@@ -77,7 +77,21 @@ func (c *Client) decode(message wireMessage) (window.Line, bool, error) {
 	if text == "" {
 		return window.Line{}, false, nil
 	}
-	return window.Line{ID: message.ID, SourceMessageID: message.Source.MessageID, Own: message.User.ServiceID == c.bot, Key: window.Key{Service: message.Service, Channel: message.Channel}, Speaker: message.User.Name, Text: text, Time: stamp}, true, nil
+	line := window.Line{ID: message.ID, Own: message.User.ServiceID == c.bot, Key: window.Key{Service: message.Service, Channel: message.Channel}, Speaker: message.User.Name, Text: text, Time: stamp}
+	if message.Source != nil {
+		line.SourceMessageID = message.Source.MessageID
+	}
+	return line, true, nil
+}
+
+func inbound(message wireMessage) bool {
+	if message.Delivery != nil {
+		return false
+	}
+	if message.Service != "Twitch" {
+		return message.Source == nil
+	}
+	return message.User.Service == "Twitch" && decimal(message.User.ServiceID) && decimal(message.Channel) && message.Source != nil && message.Source.Kind == "twitch" && (message.Source.Transport == nil || *message.Source.Transport == "irc")
 }
 
 func (c *Client) observation(message wireMessage) (Frame, bool, error) {
@@ -86,8 +100,7 @@ func (c *Client) observation(message wireMessage) (Frame, bool, error) {
 		return Frame{}, false, err
 	}
 	stamp, ok := parseTime(message.Time)
-	observed := ok && message.Service == "Twitch" && message.User.Service == "Twitch" && decimal(message.User.ServiceID) && decimal(message.Channel) && message.Source != nil && message.Source.Kind == "twitch" && (message.Source.Transport == nil || *message.Source.Transport == "irc") && message.Delivery == nil
-	if !observed {
+	if !ok || !inbound(message) || !c.listed(window.Key{Service: message.Service, Channel: message.Channel}) {
 		return Frame{}, false, nil
 	}
 	frame := Frame{ID: message.ID, Time: stamp}
@@ -95,6 +108,16 @@ func (c *Client) observation(message wireMessage) (Frame, bool, error) {
 		frame.Line = &line
 	}
 	return frame, true, nil
+}
+
+func (c *Client) listed(key window.Key) bool {
+	if c.channels[key] {
+		return true
+	}
+	if _, warned := c.unlisted.LoadOrStore(key, true); !warned {
+		c.log.Warn("ignoring a channel that is not in GANGOLF_CHANNELS", "service", key.Service, "channel", key.Channel)
+	}
+	return false
 }
 
 // Open subscribes before permitting any finite history reconciliation.
@@ -231,7 +254,7 @@ func eventLine(data []byte, atEOF bool) (advance int, token []byte, err error) {
 func (s *stream) read() {
 	defer close(s.finished)
 	defer s.cancel()
-	request, err := http.NewRequestWithContext(s.ctx, "GET", s.client.base+"/v3/events?types=message.created%2Cmessage.updated&service=Twitch", nil)
+	request, err := http.NewRequestWithContext(s.ctx, "GET", s.client.base+"/v3/events?types=message.created%2Cmessage.updated", nil)
 	if err != nil {
 		s.fail(errors.New("message event invalid request"))
 		return

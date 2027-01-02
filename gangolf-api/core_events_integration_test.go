@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -18,6 +19,7 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 	_, s, _ := outboundFixture(t)
 	s.now = time.Now
 	var histories, posts, fences atomic.Int64
+	targets := make(chan string, 8)
 	synchronized := make(chan int64, 8)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v3/messages" && r.Method == "GET" {
@@ -25,6 +27,11 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 		}
 		if r.URL.Path == "/api/v3/messages" && r.Method == "POST" {
 			posts.Add(1)
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var reply struct{ Service, Channel string }
+			_ = json.Unmarshal(body, &reply)
+			targets <- reply.Service + "/" + reply.Channel
 		}
 		s.ServeHTTP(w, r)
 		if r.URL.Path == "/api/v3/events/fence" {
@@ -69,7 +76,7 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	command := exec.CommandContext(ctx, binary)
-	command.Env = []string{"GANGOLF_API_URL=" + api.URL + "/api", "GANGOLF_API_KEY=key.secret", "GANGOLF_TWITCH_BOT_USER_ID=900", "GANGOLF_CHANNELS=Twitch/101", "PROCESSOR_URL=" + processor.URL, "PROCESSOR_SUBJECT=1", "PROCESSOR_CONFIG=2", "PROCESSOR_MEMORY_CONFIG=88"}
+	command.Env = []string{"GANGOLF_API_URL=" + api.URL + "/api", "GANGOLF_API_KEY=key.secret", "GANGOLF_TWITCH_BOT_USER_ID=900", "GANGOLF_CHANNELS=Twitch/101,localhost/host", "GANGOLF_ROUTES=localhost/host=Twitch/101", "PROCESSOR_URL=" + processor.URL, "PROCESSOR_SUBJECT=1", "PROCESSOR_CONFIG=2", "PROCESSOR_MEMORY_CONFIG=88"}
 	var output bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &output
@@ -116,6 +123,11 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
+	speak := func(text string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"service": "localhost", "channel": "host", "user": map[string]string{"service": "localhost", "serviceId": "host", "name": "Rugenforth"}, "chunks": []map[string]any{{"type": 0, "data": text}}, "tts": false})
+		status(t, appRequest(t, s, "POST", "/api/v3/messages", "key.secret", string(body)), 201)
+	}
 	produce("actual-one", "first real producer event")
 	select {
 	case text := <-entered:
@@ -126,6 +138,7 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 		t.Fatal("real producer event did not wake model")
 	}
 	produce("actual-during", "during real blocked model")
+	speak("spoken during the answer")
 	close(release)
 	waitFence(2)
 	if histories.Load() != 1 || posts.Load() != 1 {
@@ -134,7 +147,7 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 	produce("actual-after", "post fence reaction")
 	select {
 	case text := <-entered:
-		if strings.Contains(text, "during real blocked model") || !strings.Contains(text, "post fence reaction") {
+		if strings.Contains(text, "during real blocked model") || strings.Contains(text, "spoken during the answer") || !strings.Contains(text, "post fence reaction") {
 			t.Fatal("producer fence failed context-only turn boundary")
 		}
 	case <-time.After(4 * time.Second):
@@ -143,5 +156,23 @@ func TestActualCoreConsumesProducerPushWithoutHealthyHistoryReads(t *testing.T) 
 	waitFence(3)
 	if histories.Load() != 1 || posts.Load() != 2 {
 		t.Fatal("real event core retained hidden polling/closing history scan")
+	}
+	speak("hallo")
+	select {
+	case text := <-entered:
+		if !strings.Contains(text, "Rugenforth: hallo") {
+			t.Fatalf("spoken line lost: %q", text)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("spoken line did not wake model")
+	}
+	waitFence(4)
+	if posts.Load() != 3 {
+		t.Fatalf("posts=%d after spoken line", posts.Load())
+	}
+	for range 3 {
+		if target := <-targets; target != "Twitch/101" {
+			t.Fatalf("reply posted to %s", target)
+		}
 	}
 }
