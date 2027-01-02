@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from gangolf_audio.config import Target, load_configuration
+from gangolf_audio.config import Target, load_configuration, store_microphone
 from gangolf_audio.errors import ToolError
 
 GANGOLF = '[[targets]]\nname = "A"\nkey = "F7"\nkind = "gangolf"\naddress = "http://a:1/api"\n'
@@ -91,3 +91,15 @@ def test_load_configuration_when_an_address_is_usable_keeps_it(address: str, tmp
     path.write_text(GANGOLF.replace("http://a:1/api", address))
 
     assert load_configuration(path).targets[0].address == address
+
+
+@pytest.mark.parametrize("before", ['microphone = "SC450USB: USB Audio (hw:2,0)" # old\n', "microphone=''\n", ""])
+def test_store_microphone_when_a_file_exists_changes_only_that_setting(before: str, tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    rest = f"# my microphone = notes\nkeep_recordings = true\n{GANGOLF}"
+    path.write_text(before + rest, encoding="utf-8")
+
+    store_microphone(path, 'Désk \\1 "Mic"')
+
+    assert load_configuration(path).microphone == 'Désk \\1 "Mic"'
+    assert path.read_text(encoding="utf-8").split("\n", 1)[1] == rest

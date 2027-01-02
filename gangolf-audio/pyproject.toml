@@ -7,7 +7,6 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.2",
     "python-xlib==0.33",
-    "sounddevice>=0.5.5",
     "transcribe-cpp==0.6.0",
 ]
 
