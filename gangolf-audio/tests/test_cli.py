@@ -61,9 +61,10 @@ def question(name: str) -> str:
 
 
 def test_main_when_setup_is_given_checks_each_key_with_one_read_and_stores_both(tmp_path: Path) -> None:
-    account = {"id": 1, "name": "text of the server", "permissions": ["write"]}
+    messages = {"result": [{"id": 1, "body": "text of the server"}], "total": 1}
+    account = {"id": 1, "name": "text of the server", "permissions": ["host"]}
 
-    with message_server(account) as divoid, message_server(account | {"permissions": ["host"]}) as gangolf:
+    with message_server(messages) as divoid, message_server(account) as gangolf:
         api_keys = write_settings(tmp_path, divoid.address, gangolf.address)
         session = run_on_terminal(
             tmp_path, ["setup"], [(question("Selene"), " SELENE.SECRET \n"), (question("Gangolf"), "GANGOLF.SECRET\n")]
@@ -71,7 +72,7 @@ def test_main_when_setup_is_given_checks_each_key_with_one_read_and_stores_both(
 
     requests = [*divoid.requests, *gangolf.requests]
     assert [(request.method, request.path, request.authorization, request.message) for request in requests] == [
-        ("GET", "/api/users/me", "Bearer SELENE.SECRET", None),
+        ("GET", "/api/messages?count=1", "Bearer SELENE.SECRET", None),
         ("GET", "/api/v3/users/current", "Bearer GANGOLF.SECRET", None),
     ]
     assert (api_keys.read("Selene"), api_keys.read("Gangolf")) == ("SELENE.SECRET", "GANGOLF.SECRET")
@@ -91,16 +92,15 @@ def test_main_when_setup_is_given_checks_each_key_with_one_read_and_stores_both(
 @pytest.mark.parametrize(
     ("typed", "answers", "state", "stored"),
     [
-        (API_KEY, [{"permissions": ["admin"]}], "stored, the server accepts it", API_KEY),
+        (API_KEY, [{"result": [], "total": 0}], "stored, the server accepts it", API_KEY),
         (API_KEY, [401], "REFUSED (HTTP 401), not stored", "OLD"),
         (API_KEY, [403], "REFUSED (HTTP 403), not stored", "OLD"),
-        (API_KEY, [{"permissions": ["read"]}], "REFUSED (it may not send messages), not stored", "OLD"),
         ("Bearer SECRET", [], "REFUSED (this is not an API key), not stored", "OLD"),
         ("SECRETé", [], "REFUSED (this is not an API key), not stored", "OLD"),
         ("", [], "unchanged", "OLD"),
         (API_KEY, [404], "stored, NOT CHECKED (HTTP 404)", API_KEY),
         (API_KEY, [200], "stored, NOT CHECKED (the server answered something else)", API_KEY),
-        (API_KEY, [{"permissions": None}], "stored, NOT CHECKED (the server answered something else)", API_KEY),
+        (API_KEY, [{"result": None}], "stored, NOT CHECKED (the server answered something else)", API_KEY),
         (API_KEY, [b""], "stored, NOT CHECKED (connection broke before the answer)", API_KEY),
     ],
 )
@@ -118,6 +118,27 @@ def test_main_when_login_is_given_shows_what_became_of_the_key(
     assert "SECRET" not in session.shown
     assert "answer of the server" not in session.shown
     assert session.shows_input
+
+
+@pytest.mark.parametrize(
+    ("account", "state", "stored"),
+    [
+        ({"permissions": ["admin"]}, "stored, the server accepts it", API_KEY),
+        ({"permissions": ["read"]}, "REFUSED (it may not send messages), not stored", "OLD"),
+        ({"permissions": None}, "stored, NOT CHECKED (the server answered something else)", API_KEY),
+    ],
+)
+def test_main_when_login_of_gangolf_is_given_judges_the_permissions(
+    account: dict, state: str, stored: str, tmp_path: Path
+) -> None:
+    with message_server(account) as server:
+        api_keys = write_settings(tmp_path, NO_SERVER, server.address)
+        api_keys.store("Gangolf", "OLD")
+        session = run_on_terminal(tmp_path, ["login", "Gangolf"], [(question("Gangolf"), f"{API_KEY}\n")])
+
+    assert [request.path for request in server.requests] == ["/api/v3/users/current"]
+    assert api_keys.read("Gangolf") == stored
+    assert session.shown.splitlines()[-1] == f"API key for Gangolf {state}"
 
 
 def test_main_when_the_first_key_fails_in_setup_still_asks_for_the_second(tmp_path: Path) -> None:
@@ -138,7 +159,7 @@ def test_main_when_a_key_is_pasted_during_a_check_neither_shows_it_nor_leaves_it
 ) -> None:
     def slow() -> dict:
         time.sleep(1)
-        return {"permissions": ["write", "host"]}
+        return {"result": [], "permissions": ["host"]}
 
     steps = [
         step

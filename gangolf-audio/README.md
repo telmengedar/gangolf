@@ -20,7 +20,7 @@ Make both keys first, while you are not streaming: each is visible once when it 
 **Selene.** The key belongs to your own DiVoid user, so that Selene sees who speaks.
 
 1. Open `https://divoid.mamgo.io/api-keys` and choose `Create key`. The page needs administrator rights.
-2. User: you. Rights: only `write`. Ends: `Never`. Create the key and copy it.
+2. User: you. Rights: only `message`, which reaches the messages of this user and nothing else. A server that does not offer it yet: only `write`. Ends: `Never`. Create the key and copy it.
 
 **Gangolf.** The key belongs to user 42 of the Gangolf API. A key of a newly made user does not work, it may not write to the channel `localhost/host`. The first line asks for an administrator key of the Gangolf API without showing it. The new key is the value of `token` in the answer, without the quotation marks.
 
@@ -43,7 +43,7 @@ API key for Selene stored, the server accepts it
 API key for Gangolf stored, the server accepts it
 ```
 
-The check reads the account of the key and sends no message. For Gangolf it cannot show whether the key may write to `localhost/host`; the first spoken line shows that.
+The check sends no message. For Selene it lists one message of the user of the key, so it cannot show whether the key may send: a key with only `read` passes it too. For Gangolf it reads the account of the key and cannot show whether the key may write to `localhost/host`. In both cases the first spoken line shows that.
 
 | Text | Meaning |
 |---|---|
