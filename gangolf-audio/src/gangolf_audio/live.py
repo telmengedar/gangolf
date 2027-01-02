@@ -12,6 +12,7 @@ from gangolf_audio.display import Display
 from gangolf_audio.errors import ToolError
 from gangolf_audio.microphone import Microphone
 from gangolf_audio.recorder import Recorder, Recording
+from gangolf_audio.sender import Sender
 from gangolf_audio.transcriber import Transcriber
 from gangolf_audio.x11_keys import X11Keys
 
@@ -19,17 +20,25 @@ LOST_SECONDS = 2
 
 
 class Live:
-    """Connects keys, microphone, recorder and transcriber."""
+    """Connects keys, microphone, recorder, transcriber and sender."""
 
-    def __init__(self, configuration: Configuration, transcriber: Transcriber, display: Display, recordings: Path) -> None:
+    def __init__(
+        self,
+        configuration: Configuration,
+        transcriber: Transcriber,
+        sender: Sender,
+        display: Display,
+        recordings: Path,
+    ) -> None:
         self._configuration = configuration
         self._transcriber = transcriber
+        self._sender = sender
         self._display = display
         self._recordings = recordings
         self._events: SimpleQueue = SimpleQueue()
 
     def run(self, keys: X11Keys) -> None:
-        """Record and transcribe until Ctrl+C."""
+        """Record, transcribe and send until Ctrl+C."""
         microphone = self._open_microphone()
         keys.listen(self._reporter(Recorder.press), self._reporter(Recorder.release))
         self._display.ready(self._configuration, microphone.name, self._recordings)
@@ -48,7 +57,7 @@ class Live:
                 self._display.microphone_back(microphone.name)
 
     def process(self, recording: Recording, ended: datetime) -> None:
-        """Keep, transcribe and show one recording."""
+        """Keep, transcribe, show and send one recording."""
         target = recording.target
         self._display.transcribing(target)
         samples = to_model_rate(recording.samples, recording.rate)
@@ -56,7 +65,10 @@ class Live:
             if self._configuration.keep_recordings:
                 name = "".join(letter if letter.isalnum() else "_" for letter in target.name)
                 write_wav(self._recordings / f"{ended:%Y%m%d-%H%M%S-%f}-{name}.wav", samples)
-            self._display.transcribed(target.name, self._transcriber.transcribe(samples))
+            transcription = self._transcriber.transcribe(samples)
+            self._display.transcribed(target.name, transcription)
+            if transcription is not None:
+                self._sender.send(target, transcription.text)
         except Exception as error:
             self._display.failed(target.name, error)
 

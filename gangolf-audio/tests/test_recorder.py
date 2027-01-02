@@ -7,8 +7,8 @@ from gangolf_audio.recorder import Recorder, Recording
 
 RATE = 1000
 BLOCK = 10
-SELENE = Target("Selene", "F8")
-GANGOLF = Target("Gangolf", "F9")
+SELENE = Target("Selene", "F8", "gangolf", "http://selene")
+GANGOLF = Target("Gangolf", "F9", "gangolf", "http://gangolf")
 
 
 class Bench:

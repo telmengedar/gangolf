@@ -13,8 +13,8 @@ from gangolf_audio.config import Target
 from gangolf_audio.errors import ToolError
 from gangolf_audio.x11_keys import X11Keys
 
-SELENE = Target("Selene", "F8")
-GANGOLF = Target("Gangolf", "F9")
+SELENE = Target("Selene", "F8", "gangolf", "http://selene")
+GANGOLF = Target("Gangolf", "F9", "gangolf", "http://gangolf")
 pytestmark = pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 needs_x_server = pytest.mark.skipif(shutil.which("Xvfb") is None, reason="Xvfb is not installed")
 
@@ -140,7 +140,7 @@ def test_listen_when_another_program_holds_the_key_names_it(desktop: Desktop) ->
 @needs_x_server
 def test_x11_keys_when_the_key_does_not_exist_names_it(desktop: Desktop) -> None:
     with pytest.raises(ToolError, match=r"the keyboard has no key F99 \(Selene\)"):
-        X11Keys([Target("Selene", "F99")])
+        X11Keys([Target("Selene", "F99", "gangolf", "http://selene")])
 
 
 @pytest.mark.parametrize(("name", "value"), [("XDG_SESSION_TYPE", "wayland"), ("WAYLAND_DISPLAY", "wayland-0")])

@@ -5,6 +5,8 @@ from pathlib import Path
 from gangolf_audio.config import Configuration, Target
 from gangolf_audio.transcriber import Transcription
 
+COMMAND = "uv run --project gangolf-audio gangolf-audio"
+
 
 class Display:
     """Prints one line for each state."""
@@ -52,6 +54,46 @@ class Display:
         else:
             language = transcription.language or "language not reported"
             self._line(f"{source}: {transcription.text} ({language}, {transcription.seconds:.1f} s)")
+
+    def sent(self, target: str) -> None:
+        """Say that a target has confirmed a line."""
+        self._line(f"{target}: sent")
+
+    def not_sent(self, target: str, reason: str) -> None:
+        """Say that a line did not reach its target."""
+        self._line(f"{target}: NOT SENT ({reason})")
+
+    def unclear(self, target: str, reason: str) -> None:
+        """Say that a line may have reached its target."""
+        self._line(f"{target}: UNCLEAR, it may have arrived ({reason})")
+
+    def resending(self, target: str, text: str) -> None:
+        """Show an unsent line that is being sent once more."""
+        self._line(f"resending → {target}: {text}")
+
+    def waiting(self, count: int) -> None:
+        """Say how many lines are unsent."""
+        self._line(f"Unsent lines: {count}" + (f". Send them with: {COMMAND} resend" if count else ""))
+
+    def api_key_missing(self, target: str) -> None:
+        """Say that nothing can be sent to a target."""
+        self._line(f"No API key for {target}, its lines are not sent. Store one with: {COMMAND} login {target}")
+
+    def api_key_checking(self, target: str) -> None:
+        """Say that the server is being asked about an API key."""
+        self._line(f"API key for {target}: asking the server")
+
+    def api_key_stored(self, target: str, doubt: str | None) -> None:
+        """Say that an API key was stored, and why it could not be checked."""
+        self._line(f"API key for {target} stored, " + (f"NOT CHECKED ({doubt})" if doubt else "the server accepts it"))
+
+    def api_key_refused(self, target: str, reason: str) -> None:
+        """Say that an API key does not work and was not stored."""
+        self._line(f"API key for {target} REFUSED ({reason}), not stored")
+
+    def api_key_unchanged(self, target: str) -> None:
+        """Say that no API key was given."""
+        self._line(f"API key for {target} unchanged")
 
     def failed(self, source: str, error: Exception) -> None:
         """Show that a recording could not be processed."""
