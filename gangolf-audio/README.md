@@ -15,21 +15,14 @@ Open a new terminal afterwards, so that it finds `uv`.
 
 ## Store the two API keys once
 
-Do this while you are not streaming: both keys are visible once when they are made.
+Make both keys first, while you are not streaming: each is visible once when it is made.
 
 **Selene.** The key belongs to your own DiVoid user, so that Selene sees who speaks.
 
 1. Open `https://divoid.mamgo.io/api-keys` and choose `Create key`. The page needs administrator rights.
 2. User: you. Rights: only `write`. Ends: `Never`. Create the key and copy it.
-3. Run this from the checkout, paste the key and press Enter. Nothing appears while you paste.
 
-```
-uv run --project gangolf-audio gangolf-audio login Selene
-```
-
-**Gangolf.** The key belongs to user 42 of the Gangolf API. A key of a newly made user does not work, it may not write to the channel `localhost/host`.
-
-1. Make the key. The first line asks for an administrator key of the Gangolf API, also without showing it.
+**Gangolf.** The key belongs to user 42 of the Gangolf API. A key of a newly made user does not work, it may not write to the channel `localhost/host`. The first line asks for an administrator key of the Gangolf API without showing it. The new key is the value of `token` in the answer, without the quotation marks.
 
 ```
 read -rsp "Administrator key: " ADMIN; echo
@@ -37,13 +30,34 @@ curl -sS http://gangolf:8092/api/v3/users/42/tokens -H @<(printf 'Authorization:
 unset ADMIN
 ```
 
-2. Copy the value of `token` from the answer, without the quotation marks, and store it:
+**Store both.** This asks for the two keys, one after the other. Nothing you paste appears until the command has ended, so it may be seen on stream. Wait for each question: what you paste earlier is thrown away.
 
 ```
-uv run --project gangolf-audio gangolf-audio login Gangolf
+uv run --project gangolf-audio gangolf-audio setup
 ```
 
-The keys are in `~/.config/gangolf-audio/api-keys.json`, which only your user can read. The tool never shows them. `login` again replaces a key, also while the tool runs.
+It works when both lines end with `the server accepts it`:
+
+```
+API key for Selene stored, the server accepts it
+API key for Gangolf stored, the server accepts it
+```
+
+The check reads the account of the key and sends no message. For Gangolf it cannot show whether the key may write to `localhost/host`; the first spoken line shows that.
+
+| Text | Meaning |
+|---|---|
+| `REFUSED` | The key does not work. It was not stored, an earlier key stays |
+| `NOT CHECKED` | The key was stored, but the server was not reached or did not answer as expected. Check the address in the settings and the network |
+| `unchanged` | You pressed Enter without a key |
+
+To replace one key, also while the tool runs, name its target:
+
+```
+uv run --project gangolf-audio gangolf-audio login Selene
+```
+
+The keys are in `~/.config/gangolf-audio/api-keys.json`, which only your user can read. The tool never shows them.
 
 ## Start
 
@@ -85,7 +99,7 @@ The seconds are the time the transcription took. If there was no speech, nothing
 
 | Text | Meaning |
 |---|---|
-| `NOT SENT (no API key)` | Store the key with `login`, as described above |
+| `NOT SENT (no API key)` | Store the key with `setup`, as described above |
 | `NOT SENT (server not reached)` | Check the network. Gangolf is reachable in the home network only |
 | `NOT SENT (HTTP 401)` or `(HTTP 403)` | The key is wrong, was ended, or may not do this. Make a new one |
 | `UNCLEAR, it may have arrived` | The server may have the line, but did not confirm it. Look at the target before you send it again |
@@ -111,7 +125,7 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
-Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf` is the message API of Gangolf. The kind `divoid` is a user of a DiVoid server and also needs `recipient`, the number of the user, and `subject`. A settings file from the version that could not send still works: Selene and Gangolf get the missing values by their names.
+Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf` is the message API of Gangolf. The kind `divoid` is a user of a DiVoid server and also needs `recipient`, the number of the user, and `subject`, which starts with the tag that the receiver reads. If Selene moves to another server, change these three, store the new key with `login Selene` and start the tool again. A settings file from the version that could not send still works: Selene and Gangolf get the missing values by their names.
 
 **F8 and F9 are debugger keys in many editors.** While the tool runs, it takes its keys away from every other program. If you need them in the editor, set other keys under `targets`, for example `key = "Pause"`. While you hold one of the keys, no other program receives any typing.
 

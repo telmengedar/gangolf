@@ -7,7 +7,11 @@ from pathlib import Path
 
 from gangolf_audio.errors import ToolError
 
-API_KEY = re.compile(r"[!-~]+")
+
+
+def is_api_key(text: str) -> bool:
+    """Whether a text can be an API key."""
+    return re.fullmatch(r"[!-~]+", text) is not None
 
 
 class ApiKeys:
@@ -22,8 +26,6 @@ class ApiKeys:
 
     def store(self, target: str, api_key: str) -> None:
         """Store or replace the API key of a target."""
-        if not API_KEY.fullmatch(api_key):
-            raise ToolError("this is not an API key, nothing was stored")
         api_keys = self._read_all() | {target: api_key}
         self._path.parent.mkdir(parents=True, exist_ok=True)
         partial = self._path.with_name(f"{self._path.name}.part")
@@ -40,7 +42,7 @@ class ApiKeys:
         except ValueError:
             api_keys = None
         if not isinstance(api_keys, dict) or not all(
-            isinstance(api_key, str) and API_KEY.fullmatch(api_key) for api_key in api_keys.values()
+            isinstance(api_key, str) and is_api_key(api_key) for api_key in api_keys.values()
         ):
             raise ToolError(f"{self._path} is damaged, delete it and store the API keys again")
         return api_keys

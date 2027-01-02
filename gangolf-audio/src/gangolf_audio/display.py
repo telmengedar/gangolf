@@ -79,9 +79,21 @@ class Display:
         """Say that nothing can be sent to a target."""
         self._line(f"No API key for {target}, its lines are not sent. Store one with: {COMMAND} login {target}")
 
-    def api_key_stored(self, target: str) -> None:
-        """Say that an API key was stored."""
-        self._line(f"API key for {target} stored")
+    def api_key_checking(self, target: str) -> None:
+        """Say that the server is being asked about an API key."""
+        self._line(f"API key for {target}: asking the server")
+
+    def api_key_stored(self, target: str, doubt: str | None) -> None:
+        """Say that an API key was stored, and why it could not be checked."""
+        self._line(f"API key for {target} stored, " + (f"NOT CHECKED ({doubt})" if doubt else "the server accepts it"))
+
+    def api_key_refused(self, target: str, reason: str) -> None:
+        """Say that an API key does not work and was not stored."""
+        self._line(f"API key for {target} REFUSED ({reason}), not stored")
+
+    def api_key_unchanged(self, target: str) -> None:
+        """Say that no API key was given."""
+        self._line(f"API key for {target} unchanged")
 
     def failed(self, source: str, error: Exception) -> None:
         """Show that a recording could not be processed."""

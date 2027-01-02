@@ -26,15 +26,6 @@ def test_store_when_other_targets_have_keys_keeps_them(tmp_path: Path) -> None:
     assert (api_keys.read("Selene"), api_keys.read("Gangolf")) == ("NEW", "OTHER")
 
 
-@pytest.mark.parametrize("text", ["", "SECRET\nmore", "Bearer SECRET", "SECRETé"])
-def test_store_when_the_text_is_no_key_refuses_it_without_repeating_it(text: str, tmp_path: Path) -> None:
-    with pytest.raises(ToolError) as refused:
-        ApiKeys(tmp_path / "api-keys.json").store("Selene", text)
-
-    assert str(refused.value) == "this is not an API key, nothing was stored"
-    assert list(tmp_path.iterdir()) == []
-
-
 def test_read_when_nothing_is_stored_returns_none(tmp_path: Path) -> None:
     assert ApiKeys(tmp_path / "api-keys.json").read("Selene") is None
 

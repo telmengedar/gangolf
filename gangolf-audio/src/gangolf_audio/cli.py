@@ -2,18 +2,19 @@
 
 import argparse
 import sys
-from getpass import getpass
 from pathlib import Path
 
 from transcribe_cpp import TranscribeError
 
 from gangolf_audio.api_keys import ApiKeys
-from gangolf_audio.config import Configuration, load_configuration
+from gangolf_audio.config import Configuration, Target, load_configuration
 from gangolf_audio.display import Display
 from gangolf_audio.engine import load_engine
 from gangolf_audio.errors import ToolError
 from gangolf_audio.folder import find_recordings, transcribe_recordings
+from gangolf_audio.hidden_input import hidden_input
 from gangolf_audio.live import Live
+from gangolf_audio.login import log_in
 from gangolf_audio.microphone import load_sounddevice
 from gangolf_audio.models import HUGGING_FACE, MODELS, SPEECH_CHECK, ModelStore
 from gangolf_audio.sender import Sender
@@ -31,8 +32,10 @@ def main() -> None:
         display.configuration(path)
         if arguments.command == "transcribe":
             _transcribe_folder(arguments.folder, arguments.model or configuration.model, configuration, display)
+        elif arguments.command == "setup":
+            _log_in(configuration.targets, display)
         elif arguments.command == "login":
-            _login(arguments.target, configuration, display)
+            _log_in([_find_target(arguments.target, configuration)], display)
         elif arguments.command == "resend":
             _resend(configuration, display)
         else:
@@ -49,7 +52,8 @@ def _parse() -> argparse.Namespace:
     transcribe = commands.add_parser("transcribe", help="transcribe every WAV file of a folder")
     transcribe.add_argument("folder", type=Path)
     transcribe.add_argument("--model", choices=MODELS)
-    login = commands.add_parser("login", help="store the API key of a target")
+    commands.add_parser("setup", help="ask for the API keys of all targets, check and store them")
+    login = commands.add_parser("login", help="do the same for one target")
     login.add_argument("target")
     commands.add_parser("resend", help="send the unsent lines once more")
     return parser.parse_args()
@@ -68,12 +72,17 @@ def _listen(configuration: Configuration, display: Display) -> None:
     Live(configuration, transcriber, sender, display, _data_folder() / "recordings").run(keys)
 
 
-def _login(name: str, configuration: Configuration, display: Display) -> None:
-    names = [target.name for target in configuration.targets]
-    if name not in names:
-        raise ToolError(f"the settings have no target {name}, there are: {', '.join(names)}")
-    _api_keys().store(name, getpass(f"API key for {name}: ").strip())
-    display.api_key_stored(name)
+def _log_in(targets: list[Target], display: Display) -> None:
+    with hidden_input():
+        for target in targets:
+            log_in(target, _api_keys(), display)
+
+
+def _find_target(name: str, configuration: Configuration) -> Target:
+    targets = {target.name: target for target in configuration.targets}
+    if name not in targets:
+        raise ToolError(f"the settings have no target {name}, there are: {', '.join(targets)}")
+    return targets[name]
 
 
 def _resend(configuration: Configuration, display: Display) -> None:

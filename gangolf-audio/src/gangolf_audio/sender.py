@@ -1,22 +1,19 @@
 """Sending of lines to their targets."""
 
 import fcntl
-import http.client
 import json
 import os
 from collections.abc import Iterator
-from contextlib import closing, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from gangolf_audio.api_keys import ApiKeys
 from gangolf_audio.config import Target
 from gangolf_audio.display import Display
 from gangolf_audio.errors import ToolError
+from gangolf_audio.message_api import NotReachedError, exchange
 
-CONNECT_SECONDS = 5
-ANSWER_SECONDS = 35
 SPOKEN_NOTE = "(Spoken on stream, may contain recognition errors.)"
 
 
@@ -66,22 +63,11 @@ class Sender:
         if api_key is None:
             self._display.not_sent(target.name, "no API key")
             return
-        address = urlsplit(target.address)
-        connect = http.client.HTTPSConnection if address.scheme == "https" else http.client.HTTPConnection
-        with closing(connect(address.netloc, timeout=CONNECT_SECONDS)) as connection:
-            try:
-                connection.connect()
-            except OSError:
-                self._display.not_sent(target.name, "server not reached")
-                return
-            connection.sock.settimeout(ANSWER_SECONDS)
-            route, message = _message(target, text)
-            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-            try:
-                connection.request("POST", address.path.rstrip("/") + route, json.dumps(message), headers)
-                status = connection.getresponse().status
-            except (OSError, http.client.HTTPException):
-                status = None
+        try:
+            status, _ = exchange(target, api_key, "POST", *_message(target, text))
+        except NotReachedError:
+            self._display.not_sent(target.name, "server not reached")
+            return
         with suppress(FileNotFoundError):
             os.utime(path)
         if status is None:

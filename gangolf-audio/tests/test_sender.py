@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gangolf_audio import sender as sender_module
+from gangolf_audio import message_api
 from gangolf_audio.api_keys import ApiKeys
 from gangolf_audio.config import Target
 from gangolf_audio.display import Display
@@ -101,7 +101,7 @@ def test_send_when_it_is_not_confirmed_shows_the_state_and_keeps_the_line(
 def test_send_when_the_server_does_not_answer_in_time_is_unclear(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sender_module, "ANSWER_SECONDS", 0.2)
+    monkeypatch.setattr(message_api, "ANSWER_SECONDS", 0.2)
     with socket.create_server(("127.0.0.1", 0)) as listener:
         address = f"http://127.0.0.1:{listener.getsockname()[1]}/api"
         sender(tmp_path).send(Target("Gangolf", "F9", "gangolf", address), "Hello")
