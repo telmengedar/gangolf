@@ -4,11 +4,16 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy
 import pytest
 
 from gangolf_audio import cli
 from gangolf_audio.api_keys import ApiKeys
+from gangolf_audio.audio import write_wav
+from gangolf_audio.engine import Engine
+from gangolf_audio.models import MODELS, SPEECH_CHECK
 from servers import Answer, message_server
 from terminal import PROGRAM, run_on_terminal
 
@@ -224,3 +229,28 @@ def test_main_when_resend_is_given_sends_the_unsent_lines(
         "Unsent lines: 1. Send them with: uv run --project gangolf-audio gangolf-audio resend",
     ]
     assert API_KEY not in shown.out + shown.err
+
+
+def test_main_when_compare_is_given_runs_all_models_over_the_kept_recordings(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    data = tmp_path / ".local" / "share" / "gangolf-audio"
+    write_wav(data / "recordings" / "1.wav", numpy.zeros(16_000, numpy.float32))
+    (data / "reference.txt").write_text("Der rote Ball rollt")
+    (data / "models").mkdir()
+    for file in (SPEECH_CHECK, *MODELS.values()):
+        (data / "models" / file.name).touch()
+
+    def load_engine(speech_check: Path, model: Path) -> Engine:
+        check = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(segments=("speech",)))
+        session = SimpleNamespace(run=lambda *_, **__: SimpleNamespace(text="Der rote Ball", language="de"))
+        return Engine(check, session, f"a card with {model.name}")
+
+    monkeypatch.setattr(cli, "load_engine", load_engine)
+    run(monkeypatch, tmp_path, "compare")
+
+    report = (data / "comparison.txt").read_text()
+    for model, file in MODELS.items():
+        assert f"{model}: raw microphone no recording found, effect chain 1 of 4 words wrong (25%)" in report
+        assert f"  on a card with {file.name}\n" in report
+    assert capfd.readouterr().out.splitlines()[-1] == f"Comparison, to paste or send: {data / 'comparison.txt'}"
