@@ -183,7 +183,7 @@ async function readEvents(url, token, receive, signal) {
 
 ## Ordered core stream fence
 
-`POST /api/v3/events/fence` accepts only bearer authorization and bounded JSON `{ "streamId": "<32 lowercase hex characters>", "requestId": "<32 lowercase hex characters>" }`, at most 1 KiB. The target must be the exact active subscription for the same original credential and current principal, subscribed to both message kinds with `service=Twitch` and no channel filter. A different key of the same user cannot target it. This adds no resource-write privilege or persisted state.
+`POST /api/v3/events/fence` accepts only bearer authorization and bounded JSON `{ "streamId": "<32 lowercase hex characters>", "requestId": "<32 lowercase hex characters>" }`, at most 1 KiB. The target must be the exact active subscription for the same original credential and current principal, subscribed to both message kinds with no channel filter; a service filter is allowed but not required. A different key of the same user cannot target it. This adds no resource-write privilege or persisted state.
 
 The server takes the same lock as supported message commit/publication, freshly authorizes, and enqueues `event: stream.fence` with `{schemaVersion:1,requestId}` in that subscription's bounded FIFO. No socket write holds the producer lock. The frame is reauthorized before delivery. Only one fence may be outstanding until consumed; overflow closes the stream. HTTP 200 acknowledges enqueue, while consuming the matching frame establishes the ordered boundary. A matching frame remains authoritative if its HTTP response is lost. Stream IDs are process-local handles, not replay cursors.
 

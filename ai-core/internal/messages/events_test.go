@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/telmengedar/gangolf/ai-core/internal/window"
 )
 
 func eventTestMessage(id, text string) map[string]any {
@@ -25,14 +27,14 @@ const eventReady = "event: stream.ready\ndata: {\"schemaVersion\":1,\"replay\":f
 func parserFeed(t *testing.T, write func(http.ResponseWriter, *http.Request)) Feed {
 	t.Helper()
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery != "types=message.created%2Cmessage.updated&service=Twitch" || r.Header.Get("Authorization") != "Bearer parser-only" {
+		if r.URL.RawQuery != "types=message.created%2Cmessage.updated" || r.Header.Get("Authorization") != "Bearer parser-only" {
 			t.Error("stream credential/filter contract changed")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		write(w, r)
 	}))
 	t.Cleanup(host.Close)
-	c := New(host.URL, "parser-only", "900", host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c := New(host.URL, "parser-only", "900", []window.Key{{Service: "Twitch", Channel: "101"}}, host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	feed, err := c.Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +137,7 @@ func TestMessageSyncBoundsAndUnreadableObservations(t *testing.T) {
 				}
 			}))
 			defer host.Close()
-			c := New(host.URL, "sync-only", "900", host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+			c := New(host.URL, "sync-only", "900", []window.Key{{Service: "Twitch", Channel: "101"}}, host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 			observations := 0
 			err := c.Sync(context.Background(), time.Now(), func(frame Frame) error {
 				observations++
@@ -168,7 +170,7 @@ func TestMessageStreamHandshakeRejectsMissingReplayAndOldReady(t *testing.T) {
 				<-r.Context().Done()
 			}))
 			defer host.Close()
-			c := New(host.URL, "ready-only", "900", host.Client(), nil)
+			c := New(host.URL, "ready-only", "900", nil, host.Client(), nil)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			if feed, err := c.Open(ctx); err == nil {
@@ -182,7 +184,7 @@ func TestMessageStreamCancellationDuringHandshakeStopsOwnedReader(t *testing.T) 
 	entered := make(chan struct{})
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
 	defer host.Close()
-	c := New(host.URL, "cancel-only", "900", host.Client(), nil)
+	c := New(host.URL, "cancel-only", "900", nil, host.Client(), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { _, err := c.Open(ctx); done <- err }()

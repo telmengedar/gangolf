@@ -119,13 +119,35 @@ func TestConfig_ThoughtChannelRefusesForwardedLines(t *testing.T) {
 		_, err := loadConfig(env(map[string]string{"GANGOLF_API_KEY": "test.key", "GANGOLF_TWITCH_BOT_USER_ID": "99", "GANGOLF_CHANNELS": "Twitch/123,Twitch/456", "PROCESSOR_PROCESS_ID": "81", "PROCESSOR_THOUGHT_PROCESS_ID": "Twitch/123=82", "GANGOLF_ROUTES": routes}))
 		return err
 	}
-	for _, routes := range []string{"Twitch/456=Twitch/123|Twitch/456", "Twitch/456=*"} {
-		if err := load(routes); err == nil || !strings.Contains(err.Error(), "receives lines from another channel") {
-			t.Fatalf("routes %q: err=%v", routes, err)
+	routes := "Twitch/456=Twitch/123|Twitch/456"
+	if err := load(routes); err == nil || !strings.Contains(err.Error(), "receives lines from another channel") {
+		t.Fatalf("routes %q: err=%v", routes, err)
+	}
+	for _, routes := range []string{"Twitch/456=Twitch/123", "Twitch/456=*"} {
+		if err := load(routes); err != nil {
+			t.Fatalf("source routed away completely refused, routes %q: %v", routes, err)
 		}
 	}
 	if err := load("Twitch/123=Twitch/123|Twitch/456"); err != nil {
 		t.Fatalf("lines leaving the thought channel refused: %v", err)
+	}
+}
+
+func TestConfig_LocalLineRouteStartsBesideThoughtProcess(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{"GANGOLF_API_KEY": "test.key", "GANGOLF_TWITCH_BOT_USER_ID": "99", "GANGOLF_CHANNELS": "Twitch/85767945,localhost/host", "PROCESSOR_PROCESS_ID": "81", "PROCESSOR_THOUGHT_PROCESS_ID": "Twitch/85767945=82", "GANGOLF_ROUTES": "localhost/host=Twitch/85767945"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := window.Key{Service: "Twitch", Channel: "85767945"}
+	if !reflect.DeepEqual(cfg.routes[hostKey], []window.Key{stream}) || cfg.thoughtProcesses[stream] != 82 {
+		t.Fatalf("routes=%v processes=%v", cfg.routes, cfg.thoughtProcesses)
+	}
+}
+
+func TestConfig_ThoughtChannelAcceptsASourceRoutedAwayToTwoChannels(t *testing.T) {
+	_, err := loadConfig(env(map[string]string{"GANGOLF_API_KEY": "test.key", "GANGOLF_TWITCH_BOT_USER_ID": "99", "GANGOLF_CHANNELS": "Twitch/123,Twitch/456,localhost/host", "PROCESSOR_PROCESS_ID": "81", "PROCESSOR_THOUGHT_PROCESS_ID": "Twitch/123=82", "GANGOLF_ROUTES": "localhost/host=Twitch/123|Twitch/456"}))
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

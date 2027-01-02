@@ -90,20 +90,13 @@ func (c *Core) poll(ctx context.Context) error {
 		if line.Time.After(fixtureState(c).cursor) {
 			fixtureState(c).cursor = line.Time
 		}
-		if targets, ok := c.routes[line.Key]; ok {
-			minimum := c.minWords[line.Key]
-			short := minimum > 0 && words(line.Text) < minimum
-			for _, target := range targets {
-				copied := line
-				copied.Key = target
-				copied.CannotStartRun = short
-				routed = append(routed, copied)
-			}
-			continue
-		}
-		if !c.unlisted[line.Key] {
-			c.unlisted[line.Key] = true
-			c.log.Warn("ignoring a channel that is not in GANGOLF_CHANNELS", "service", line.Service, "channel", line.Channel)
+		minimum := c.minWords[line.Key]
+		short := minimum > 0 && words(line.Text) < minimum
+		for _, target := range c.routes[line.Key] {
+			copied := line
+			copied.Key = target
+			copied.CannotStartRun = short
+			routed = append(routed, copied)
 		}
 	}
 	added := c.windows.Ingest(routed, c.now())

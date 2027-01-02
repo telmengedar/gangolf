@@ -43,7 +43,7 @@ func run(ctx context.Context, lookup func(string) (string, bool), log *slog.Logg
 	}
 	logStartup(log, cfg)
 
-	messageClient := messages.New(cfg.apiURL, cfg.apiKey, cfg.twitchBotUserID, nil, log)
+	messageClient := messages.New(cfg.apiURL, cfg.apiKey, cfg.twitchBotUserID, cfg.channels, nil, log)
 	processorClient, reviewers := processors(cfg)
 	sheetReaders, memoryRunner := sheets(cfg)
 	core.New(core.Config{

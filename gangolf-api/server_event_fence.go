@@ -57,7 +57,7 @@ func (s *server) enqueueFence(ctx context.Context, r *http.Request, token string
 	u.Path = "/api/v3/events"
 	read.URL = &u
 	read.Method = http.MethodGet
-	filter := eventFilter{types: map[string]bool{"message.created": true, "message.updated": true}, service: "Twitch"}
+	filter := eventFilter{types: map[string]bool{"message.created": true, "message.updated": true}}
 	p, _, status, code := s.lockedEventAuthorization(ctx, read, filter, nil)
 	if status != 0 {
 		return status, code
@@ -72,7 +72,7 @@ func (s *server) enqueueFence(ctx context.Context, r *http.Request, token string
 			break
 		}
 	}
-	if target == nil || target.credential != sha256.Sum256([]byte(token)) || !reflect.DeepEqual(target.principal, p) || target.filter.service != "Twitch" || target.filter.channel != "" || !target.filter.types["message.created"] || !target.filter.types["message.updated"] {
+	if target == nil || target.credential != sha256.Sum256([]byte(token)) || !reflect.DeepEqual(target.principal, p) || target.filter.channel != "" || !target.filter.types["message.created"] || !target.filter.types["message.updated"] {
 		return 404, "not_found"
 	}
 	if target.invalid || h.closed || target.fence != "" {

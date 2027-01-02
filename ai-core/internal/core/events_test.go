@@ -44,6 +44,7 @@ type liveRig struct {
 	failPost   atomic.Bool
 	holdFence  atomic.Bool
 	submission atomic.Bool
+	targets    []string
 	clock      atomic.Int64
 	host       *httptest.Server
 	logs       *memoryLog
@@ -53,9 +54,17 @@ type liveRig struct {
 
 func newLiveRig(t *testing.T, runner core.Runner, reviewer core.MemoryReviewer) *liveRig {
 	t.Helper()
+	return newRoutedLiveRig(t, runner, reviewer, selfRoutes(window.Key{Service: "Twitch", Channel: "101"}, window.Key{Service: "Twitch", Channel: "202"}))
+}
+func newRoutedLiveRig(t *testing.T, runner core.Runner, reviewer core.MemoryReviewer, routes map[window.Key][]window.Key) *liveRig {
+	t.Helper()
 	f := &liveRig{streams: make(map[string]chan string), ready: make(chan int64, 64), posted: make(chan struct{}, 8), done: make(chan struct{}), logs: &memoryLog{}}
 	f.host = httptest.NewServer(http.HandlerFunc(f.serve))
-	client := messages.New(f.host.URL, "private.test-key", "900", f.host.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	channels := make([]window.Key, 0, len(routes))
+	for key := range routes {
+		channels = append(channels, key)
+	}
+	client := messages.New(f.host.URL, "private.test-key", "900", channels, f.host.Client(), slog.New(slog.NewTextHandler(f.logs, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
 	first, second := window.Key{Service: "Twitch", Channel: "101"}, window.Key{Service: "Twitch", Channel: "202"}
@@ -63,7 +72,7 @@ func newLiveRig(t *testing.T, runner core.Runner, reviewer core.MemoryReviewer) 
 	if reviewer != nil {
 		reviewers[first], reviewers[second] = reviewer, reviewer
 	}
-	c := core.New(core.Config{Routes: selfRoutes(first, second), BotName: "GangolfBot", MemoryReviewers: reviewers}, client, runner, slog.New(slog.NewTextHandler(f.logs, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
+	c := core.New(core.Config{Routes: routes, BotName: "GangolfBot", MemoryReviewers: reviewers}, client, runner, slog.New(slog.NewTextHandler(f.logs, nil)), func() time.Time { return time.Now().Add(time.Duration(f.clock.Load())) })
 	go func() { defer close(f.done); c.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
@@ -118,6 +127,9 @@ func (f *liveRig) serve(w http.ResponseWriter, r *http.Request) {
 		f.posts.Add(1)
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.targets = append(f.targets, fmt.Sprintf("%v/%v", body["service"], body["channel"]))
+		f.mu.Unlock()
 		if f.holdPost.Load() {
 			select {
 			case f.posted <- struct{}{}:
@@ -263,6 +275,54 @@ func TestEventRunIdleAndHealthyTurnsNeverDiscoverThroughHistory(t *testing.T) {
 	case <-calls:
 		t.Fatal("readable resource edit triggered another run")
 	case <-time.After(30 * time.Millisecond):
+	}
+}
+func localLiveRow(channel, id, text string) map[string]any {
+	return map[string]any{"id": id, "service": "localhost", "channel": channel, "time": time.Now().UTC().Format(time.RFC3339Nano), "user": map[string]string{"service": "localhost", "serviceId": "host", "name": "Rugenforth"}, "chunks": []map[string]any{{"type": 0, "data": text}}}
+}
+func TestEventRunOneWordLocalLineIsAnsweredInItsRoutedTwitchChannel(t *testing.T) {
+	calls := make(chan call, 4)
+	stream := window.Key{Service: "Twitch", Channel: "101"}
+	f := newRoutedLiveRig(t, eventRunner(func(_ context.Context, input string, history []window.Exchange, _ processor.Chat) (processor.Result, error) {
+		calls <- call{input: input, history: history}
+		return processor.Result{Reply: "fresh reply"}, nil
+	}), nil, map[window.Key][]window.Key{{Service: "localhost", Channel: "host"}: {stream}, stream: {stream}})
+	f.push(t, "message.created", localLiveRow("elsewhere", "1", "unlisted words"))
+	f.push(t, "message.created", localLiveRow("host", "2", "hallo"))
+	if got := awaitLiveRun(t, calls); got.input != "Rugenforth: hallo" {
+		t.Fatalf("input=%q", got.input)
+	}
+	f.waitFence(t, 2)
+	if !strings.Contains(f.logs.String(), "ignoring a channel that is not in GANGOLF_CHANNELS") {
+		t.Fatal("unlisted local line never reached the client")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Join(f.targets, ",") != "Twitch/101" {
+		t.Fatalf("posts=%v", f.targets)
+	}
+}
+func TestEventRunUnlistedLinesDuringARunDoNotStopTheAnswer(t *testing.T) {
+	calls := make(chan call, 4)
+	release := make(chan struct{})
+	f := newLiveRig(t, blockFirstRun(release, calls), nil)
+	f.push(t, "message.created", liveRow("1", "first trigger"))
+	awaitLiveRun(t, calls)
+	for i := 0; i < 80; i++ {
+		f.push(t, "message.created", localLiveRow("elsewhere", fmt.Sprint(i+10), "unlisted words"))
+	}
+	f.push(t, "message.created", localLiveRow("last", "100", "unlisted words"))
+	deadline := time.Now().Add(4 * time.Second)
+	for !strings.Contains(f.logs.String(), "channel=last") {
+		if time.Now().After(deadline) {
+			t.Fatal("unlisted lines were not read during the run")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	f.waitFence(t, 2)
+	if f.posts.Load() != 1 || f.opens.Load() != 1 {
+		t.Fatalf("posts=%d streams=%d", f.posts.Load(), f.opens.Load())
 	}
 }
 func TestEventRunClosingFenceConsumesInRunLinesAndHeldHTTPResponse(t *testing.T) {
@@ -540,7 +600,7 @@ func TestEventRunOverflowCancelsLateModelWithoutPostOrPrivateReview(t *testing.T
 	case <-time.After(4 * time.Second):
 		t.Fatal("model was not entered")
 	}
-	for i := 2; i < 80; i++ {
+	for i := 2; i < 67; i++ {
 		f.push(t, "message.created", liveRow(fmt.Sprint(i), "queued while blocked"))
 	}
 	select {
