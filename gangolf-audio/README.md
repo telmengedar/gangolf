@@ -141,7 +141,7 @@ This counts the wrong words of every model, with the raw microphone and with the
 
 1. Write a text of a few points into `~/.local/share/gangolf-audio/reference.txt`, one line for each point.
 2. Set `keep_recordings = true` and start the tool.
-3. Choose the effect chain as the input device and read all points, one recording for each. Then choose the raw microphone and read all points again. **Keep this order**, the setups are told apart by it. Other recordings do not disturb.
+3. Choose the effect chain as the input device and read all points, one recording for each. Then choose the raw microphone and read all points again. **Keep this order**, of the setups and of the points: the setups are told apart by it. You can repeat a point at once, then the last try counts. Recordings of something else do not disturb.
 4. End the tool with Ctrl+C and run:
 
 ```
@@ -150,7 +150,7 @@ uv run --project gangolf-audio gangolf-audio compare
 
 The first run downloads the models that are missing, 4 GB for all. Do not stream meanwhile: the terminal shows what you said, and OBS changes the free video memory.
 
-The end names the model and the setup with the fewest word errors, and the points that were not found. The whole result is in `~/.local/share/gangolf-audio/comparison.txt`, one file to paste or send. It contains the reference text and everything the models understood, also in recordings that fit no point. It lists which recording was taken for which point and setup: look at that list first. Different spellings of the same word, such as `Add-on` and `Addon`, are no errors.
+The end names the model and the setup with the fewest word errors. If it says `SETUPS NOT TOLD APART`, the folder does not hold exactly two full readings. The errors are then counted for each model only. Move recordings that do not belong out of the folder, or read again. `FAILED` means that a model could not process a recording, and its errors are not in the numbers of this model. The first recordings of a model can take longer than later ones. The whole result is in `~/.local/share/gangolf-audio/comparison.txt`, one file to paste or send. It contains the reference text and everything the models understood, also in recordings that fit no point. It lists which recording was taken for which point and setup: look at that list first. Different spellings of the same word, such as `Add-on` and `Addon`, are no errors.
 
 Put the best model into the settings.
 

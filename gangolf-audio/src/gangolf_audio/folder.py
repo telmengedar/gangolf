@@ -26,20 +26,29 @@ def transcribe_recordings(recordings: list[Path], table: Path, transcriber: Tran
         rows = csv.writer(output, lineterminator="\n")
         rows.writerow(["file", "text", "language", "seconds"])
         for path in recordings:
-            transcription, shown = transcribe_recording(path, transcriber, display)
-            details = (transcription.language, f"{transcription.seconds:.1f}") if transcription else ("", "")
-            rows.writerow([path.name, shown, *details])
+            outcome = transcribe_recording(path, transcriber, display)
+            details = ("", "")
+            if isinstance(outcome, Transcription):
+                details = (outcome.language, f"{outcome.seconds:.1f}")
+            rows.writerow([path.name, describe(outcome), *details])
     display.table(table)
 
 
 def transcribe_recording(
     path: Path, transcriber: Transcriber, display: Display
-) -> tuple[Transcription | None, str]:
-    """Return what was understood, and the text that shows it or says why there is none."""
+) -> Transcription | ToolError | None:
+    """Return what was understood, None if there is no speech, or the error if it could not be processed."""
     try:
         transcription = transcriber.transcribe(read_wav(path))
     except (OSError, EOFError, wave.Error, TranscribeError) as error:
         display.failed(path.name, error)
-        return None, f"(failed: {error})"
+        return ToolError(str(error))
     display.transcribed(path.name, transcription)
-    return transcription, transcription.text if transcription else "(no speech)"
+    return transcription
+
+
+def describe(outcome: Transcription | ToolError | None) -> str:
+    """Return the text of a recording, or why there is none."""
+    if isinstance(outcome, ToolError):
+        return f"(failed: {outcome})"
+    return outcome.text if outcome else "(no speech)"

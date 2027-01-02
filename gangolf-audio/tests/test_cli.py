@@ -251,6 +251,6 @@ def test_main_when_compare_is_given_runs_all_models_over_the_kept_recordings(
 
     report = (data / "comparison.txt").read_text()
     for model, file in MODELS.items():
-        assert f"{model}: raw microphone no recording found, effect chain 1 of 4 words wrong (25%)" in report
+        assert f"{model}: setup unclear 1 of 4 words wrong (25%)" in report
         assert f"  on a card with {file.name}\n" in report
     assert capfd.readouterr().out.splitlines()[-1] == f"Comparison, to paste or send: {data / 'comparison.txt'}"

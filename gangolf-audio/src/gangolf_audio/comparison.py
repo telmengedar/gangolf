@@ -3,13 +3,14 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 from transcribe_cpp import TranscribeError
 
 from gangolf_audio.display import Display
 from gangolf_audio.errors import ToolError
-from gangolf_audio.folder import find_recordings, transcribe_recording
-from gangolf_audio.matching import SETUPS, Match, match_recordings
+from gangolf_audio.folder import describe, find_recordings, transcribe_recording
+from gangolf_audio.matching import SETUPS, UNCLEAR, Match, match_recordings
 from gangolf_audio.models import MODELS
 from gangolf_audio.transcriber import Transcriber, Transcription
 from gangolf_audio.words import count_errors, to_words
@@ -21,11 +22,15 @@ class ModelRun:
 
     model: str
     device: str
-    results: dict[str, tuple[Transcription | None, str]]
+    outcomes: dict[str, Transcription | ToolError | None]
+
+    def processed(self, recording: str) -> bool:
+        """Whether the model could process a recording."""
+        return not isinstance(self.outcomes[recording], ToolError)
 
     def words(self, recording: str) -> list[str]:
-        """Return the words understood in a recording."""
-        transcription, _ = self.results[recording]
+        """Return the words understood in a processed recording."""
+        transcription = self.outcomes[recording]
         return to_words(transcription.text) if transcription else []
 
 
@@ -52,7 +57,8 @@ def compare(
     if not runs:
         raise ToolError("no model could be used")
 
-    matches = match_recordings(points, {path.name: [run.words(path.name) for run in runs] for path in recordings})
+    heard = {path.name: [run.words(path.name) for run in runs if run.processed(path.name)] for path in recordings}
+    matches = match_recordings(points, heard)
     summary = [*_summary(points, runs, matches), *failures]
     lines = [*summary, "", *_matches(points, runs, matches), "", *_texts(texts, runs, matches)]
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -75,47 +81,50 @@ def _run(
 
 
 def _summary(points: list[list[str]], runs: list[ModelRun], matches: list[Match]) -> list[str]:
+    counted = [match for match in matches if match.counted]
+    if not counted:
+        return ["No recording fits the reference text"]
     scores = []
     lines = []
     for run in runs:
+        processed = [match for match in counted if run.processed(match.recording)]
         parts = []
-        for setup in reversed(SETUPS):
-            counted = [match for match in matches if match.counted and match.setup == setup]
-            if not counted:
-                parts.append(f"{setup} no recording found")
-                continue
-            errors = sum(_errors(points, run, match) for match in counted)
-            words = sum(len(points[match.point]) for match in counted)
-            scores.append((errors / words, f"{run.model} with {setup}"))
-            parts.append(f"{setup} {errors} of {words} words wrong ({errors / words:.0%})")
-        lines += [f"{run.model}: {', '.join([*parts, *_seconds(run, matches)])}", f"  on {run.device}"]
-    return [_best(scores), *_missing(len(points), matches), "", *lines]
+        for setup in (*reversed(SETUPS), UNCLEAR):
+            chosen = [match for match in processed if match.setup == setup]
+            if chosen:
+                errors = sum(_errors(points, run, match) for match in chosen)
+                words = sum(len(points[match.point]) for match in chosen)
+                parts.append(f"{setup} {errors} of {words} words wrong ({errors / words:.0%})")
+                if processed == counted:
+                    scores.append((errors, run.model if setup == UNCLEAR else f"{run.model} with {setup}"))
+        if processed != counted:
+            failed = len(counted) - len(processed)
+            parts.append(f"{failed} of {len(counted)} recordings FAILED and are not in the numbers")
+        lines += [f"{run.model}: {', '.join([*parts, *_seconds(run, processed)])}", f"  on {run.device}"]
+    return [_best(scores), *_doubt(matches), "", *lines]
 
 
-def _best(scores: list[tuple[float, str]]) -> str:
+def _best(scores: list[tuple[int, str]]) -> str:
     if not scores:
-        return "No recording fits the reference text"
-    fewest = min(share for share, _ in scores)
-    names = " and ".join(name for share, name in scores if share == fewest)
-    return f"Fewest word errors ({fewest:.0%}): {names}"
+        return "No model is named as the best, because none could process all recordings"
+    fewest = min(errors for errors, _ in scores)
+    return f"Fewest word errors, {fewest}: {' and '.join(name for errors, name in scores if errors == fewest)}"
 
 
-def _missing(points: int, matches: list[Match]) -> list[str]:
-    lines = []
-    for setup in SETUPS:
-        found = {match.point for match in matches if match.setup == setup}
-        missing = [str(point + 1) for point in range(points) if point not in found]
-        if missing:
-            lines.append(f"MISSING for {setup}: point {', '.join(missing)}")
-    return lines
+def _doubt(matches: list[Match]) -> list[str]:
+    order = [str(match.point + 1) for match in matches if match.setup == UNCLEAR]
+    if not order:
+        return []
+    return [
+        "SETUPS NOT TOLD APART: that needs all points read in order, then all of them once more. "
+        f"Found in time order: point {', '.join(order)}. Move recordings that do not belong here out of the folder"
+    ]
 
 
 def _seconds(run: ModelRun, matches: list[Match]) -> list[str]:
-    results = [run.results[match.recording][0] for match in matches if match.counted]
-    seconds = [transcription.seconds for transcription in results if transcription]
-    if not seconds:
-        return []
-    return [f"{sum(seconds) / len(seconds):.1f} s for a recording on average, {max(seconds):.1f} s at most"]
+    outcomes = [run.outcomes[match.recording] for match in matches]
+    seconds = [transcription.seconds for transcription in outcomes if transcription]
+    return [f"usually {median(seconds):.1f} s for a recording, {max(seconds):.1f} s at most"] if seconds else []
 
 
 def _errors(points: list[list[str]], run: ModelRun, match: Match) -> int:
@@ -125,11 +134,16 @@ def _errors(points: list[list[str]], run: ModelRun, match: Match) -> int:
 def _matches(points: list[list[str]], runs: list[ModelRun], matches: list[Match]) -> list[str]:
     lines = ["Which recording was taken for what, in time order. Please check:"]
     for match in matches:
-        place = _place(match)
+        line = f"{match.recording}: {_place(match)}"
         if match.counted:
-            errors = ", ".join(f"{run.model} {_errors(points, run, match)}" for run in runs)
-            place += f", wrong of {len(points[match.point])} words: {errors}"
-        lines.append(f"{match.recording}: {place}")
+            errors = ", ".join(
+                f"{run.model} {_errors(points, run, match) if run.processed(match.recording) else 'FAILED'}"
+                for run in runs
+            )
+            line += f", wrong of {len(points[match.point])} words: {errors}"
+        elif failed := [run.model for run in runs if not run.processed(match.recording)]:
+            line += f", FAILED with {', '.join(failed)}"
+        lines.append(line)
     return lines
 
 
@@ -144,5 +158,5 @@ def _texts(texts: list[str], runs: list[ModelRun], matches: list[Match]) -> list
     lines = ["Reference:", *(f"point {number}: {text}" for number, text in enumerate(texts, 1))]
     for match in matches:
         lines += ["", f"{match.recording} ({_place(match)})"]
-        lines += [f"{run.model}: {run.results[match.recording][1]}" for run in runs]
+        lines += [f"{run.model}: {describe(run.outcomes[match.recording])}" for run in runs]
     return lines
