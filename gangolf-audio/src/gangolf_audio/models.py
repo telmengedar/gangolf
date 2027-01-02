@@ -1,4 +1,4 @@
-"""The speech models and their download."""
+"""The speech recognition models, and the download of model files."""
 
 import hashlib
 import http.client
@@ -77,9 +77,9 @@ class ModelStore:
         if path.exists():
             return path
 
-        partial = path.with_name(f"{file.name}.part")
+        partial = path.with_name(f"{path.name}.part")
         try:
-            self._folder.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             digest = self._download(file, partial)
         except (OSError, http.client.HTTPException) as error:
             partial.unlink(missing_ok=True)

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from gangolf_audio.config import Target, load_configuration, store_microphone
+from gangolf_audio.config import Target, Voice, load_configuration, store_setting
 from gangolf_audio.errors import ToolError
 from gangolf_audio.names import correct_names
 
@@ -19,6 +19,12 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
     assert configuration.model == "cohere-transcribe-2.0"
     assert configuration.corrections["Gengolf"] == "Gangolf"
     assert configuration.keep_recordings is False
+    assert configuration.voices == {
+        "Selene": {"en": Voice("pokka", "en-gb-f"), "de": Voice("pokka", "en-gb-f")},
+        "Gangolf": {"en": Voice("pokka", "en-us-m2"), "de": Voice("pokka", "de")},
+    }
+    assert configuration.pronunciations["DiVoid"] == "dˈivɔɪd"
+    assert configuration.play_on == ""
     assert configuration.targets == [
         Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),
         Target("Gangolf", "F9", "gangolf", "http://gangolf:8092/api"),
@@ -57,6 +63,17 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ('model = "other"', "model must be one of qwen3-asr-1.7b, whisper-large-v3-turbo, cohere-transcribe-2.0"),
         ('language = "fr"', "language must be one of auto, de, en"),
         ("names = [1]", "names must be a list of texts"),
+        ("voices = []", "voices must look like the default"),
+        ('voices = { Selene = "F3" }', "the voices of Selene are set for de and en"),
+        ('voices = { Selene = { fr = { model = "pokka", voice = "de" } } }', "are set for de and en"),
+        ('voices = { Selene = { de = "de" } }', "the voice of Selene needs model and voice, and nothing else"),
+        ('voices = { Selene = { de = { voice = "de" } } }', "the voice of Selene needs model and voice"),
+        ('voices = { Selene = { de = { model = "pokka", voice = "de", speed = 2 } } }', "and nothing else"),
+        ('voices = { Selene = { de = { model = "other", voice = "de" } } }', "of Selene must be one of pokka"),
+        ('voices = { Selene = { de = { model = 1, voice = "de" } } }', "of Selene must be one of pokka"),
+        ('voices = { Selene = { de = { model = "pokka", voice = "F3" } } }', "a voice of pokka must be one of de, en-"),
+        ('pronunciations = { DiVoid = 1 }', "pronunciations must be pairs of a term and its English sounds"),
+        ('pronunciations = { "" = "a" }', "pronunciations must be pairs of a term and its English sounds"),
         ("corrections = []", "corrections must look like the default"),
         ("corrections = { Devoid = 1 }", "corrections must be pairs of a regular expression and a name"),
         ('corrections = { "" = "DiVoid" }', "corrections must be pairs of a regular expression and a name"),
@@ -123,12 +140,12 @@ def test_load_configuration_when_an_address_is_usable_keeps_it(address: str, tmp
 
 
 @pytest.mark.parametrize("before", ['microphone = "SC450USB: USB Audio (hw:2,0)" # old\n', "microphone=''\n", ""])
-def test_store_microphone_when_a_file_exists_changes_only_that_setting(before: str, tmp_path: Path) -> None:
+def test_store_setting_when_a_file_exists_changes_only_that_setting(before: str, tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     rest = f"# my microphone = notes\nkeep_recordings = true\n{GANGOLF}"
     path.write_text(before + rest, encoding="utf-8")
 
-    store_microphone(path, 'Désk \\1 "Mic"')
+    store_setting(path, "microphone", 'Désk \\1 "Mic"')
 
     assert load_configuration(path).microphone == 'Désk \\1 "Mic"'
     assert path.read_text(encoding="utf-8").split("\n", 1)[1] == rest

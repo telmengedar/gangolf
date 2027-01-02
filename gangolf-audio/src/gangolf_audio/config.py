@@ -9,13 +9,14 @@ from pathlib import Path
 from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
 from gangolf_audio.names import misheard
+from gangolf_audio.speech_models import SPEECH_MODELS
 
 LANGUAGES = ("auto", "de", "en")
+SPOKEN_LANGUAGES = ("de", "en")
 TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
 KIND_SETTINGS = {"divoid": {"recipient": int, "subject": str}, "gangolf": {}}
 ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(/[\w.~%/-]*)?", re.ASCII)
 LAST_PORT = 65_535
-MICROPHONE_SETTING = re.compile(r"^[ \t]*microphone[ \t]*=.*$", re.MULTILINE)
 
 DEFAULT_CONFIGURATION = """\
 model = "cohere-transcribe-2.0"
@@ -23,6 +24,21 @@ language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
 keep_recordings = false
+play_on = ""
+
+[voices.Selene]
+en = { model = "pokka", voice = "en-gb-f" }
+de = { model = "pokka", voice = "en-gb-f" }
+
+[voices.Gangolf]
+en = { model = "pokka", voice = "en-us-m2" }
+de = { model = "pokka", voice = "de" }
+
+[pronunciations]
+DiVoid = "dˈivɔɪd"
+"Pull Request" = ""
+Retry = ""
+mergen = "mˈɜɹdʒən"
 
 [corrections]
 'Devoid(?!,? ([a-z]+ )?of )' = "DiVoid"
@@ -64,6 +80,14 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Voice:
+    """A speech model and one of its voices."""
+
+    model: str
+    voice: str
+
+
+@dataclass(frozen=True)
 class Configuration:
     """The settings of the tool."""
 
@@ -73,6 +97,9 @@ class Configuration:
     corrections: dict[str, str]
     microphone: str
     keep_recordings: bool
+    voices: dict[str, dict[str, Voice]]
+    pronunciations: dict[str, str]
+    play_on: str
     targets: list[Target]
 
 
@@ -108,7 +135,28 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: names must be a list of texts")
     if not all(_is_correction(heard, name) for heard, name in settings["corrections"].items()):
         raise ToolError(f"{path}: corrections must be pairs of a regular expression and a name")
-    return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
+    if not all(term and isinstance(sounds, str) for term, sounds in settings["pronunciations"].items()):
+        raise ToolError(f"{path}: pronunciations must be pairs of a term and its English sounds")
+    voices = {name: _voices(path, name, table) for name, table in settings["voices"].items()}
+    targets = _targets(path, settings["targets"], defaults["targets"])
+    return Configuration(**(settings | {"voices": voices, "targets": targets}))
+
+
+def _voices(path: Path, name: str, table: object) -> dict[str, Voice]:
+    if not isinstance(table, dict) or not table.keys() <= set(SPOKEN_LANGUAGES):
+        raise ToolError(f"{path}: the voices of {name} are set for {' and '.join(SPOKEN_LANGUAGES)}")
+    return {language: _voice(path, name, voice) for language, voice in table.items()}
+
+
+def _voice(path: Path, name: str, table: object) -> Voice:
+    if not isinstance(table, dict) or table.keys() != {"model", "voice"}:
+        raise ToolError(f"{path}: the voice of {name} needs model and voice, and nothing else")
+    if table["model"] not in list(SPEECH_MODELS):
+        raise ToolError(f"{path}: the model of the voice of {name} must be one of {', '.join(SPEECH_MODELS)}")
+    voices = SPEECH_MODELS[table["model"]].voices
+    if table["voice"] not in voices:
+        raise ToolError(f"{path}: a voice of {table['model']} must be one of {', '.join(voices)}")
+    return Voice(**table)
 
 
 def _is_correction(heard: str, name: object) -> bool:
@@ -119,12 +167,13 @@ def _is_correction(heard: str, name: object) -> bool:
     return isinstance(name, str) and not pattern.fullmatch("")
 
 
-def store_microphone(path: Path, name: str) -> None:
-    """Change the microphone in the configuration file and keep everything else."""
-    setting = f"microphone = {json.dumps(name, ensure_ascii=False)}"
+def store_setting(path: Path, setting: str, value: str) -> None:
+    """Change one text setting in the configuration file and keep everything else."""
+    line = f"{setting} = {json.dumps(value, ensure_ascii=False)}"
     written = path.read_text(encoding="utf-8")
-    changed, count = MICROPHONE_SETTING.subn(lambda _: setting, written, count=1)
-    path.write_text(changed if count else f"{setting}\n{written}", encoding="utf-8")
+    pattern = re.compile(rf"^[ \t]*{setting}[ \t]*=.*$", re.MULTILINE)
+    changed, count = pattern.subn(lambda _: line, written, count=1)
+    path.write_text(changed if count else f"{line}\n{written}", encoding="utf-8")
 
 
 def _targets(path: Path, tables: list[dict], defaults: list[dict]) -> list[Target]:

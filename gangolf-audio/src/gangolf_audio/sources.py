@@ -30,15 +30,20 @@ class Source:
 
 def list_sources() -> list[Source]:
     """Return all sources, microphones first."""
-    return _sources(_pipewire_objects())
+    return _sources(pipewire_objects())
 
 
 def find_source(wanted: str) -> Source:
     """Return the source with the wanted name, or the default input of the system, whatever it is."""
-    objects = _pipewire_objects()
+    objects = pipewire_objects()
     sources = _sources(objects)
     if wanted in SYSTEM_DEFAULT:
         default = _default_name(objects)
+        if default in _output_names(objects):
+            raise ToolError(
+                f"the default input of the system is the output {default}, recording it would hear the voices. "
+                f"Choose a microphone with: {COMMAND} microphone"
+            )
         unknown = Source(default, "default input of the system", "", True)
         return next((source for source in sources if source.name == default), unknown)
 
@@ -63,11 +68,12 @@ def _listed(sources: list[Source]) -> str:
     return f"There are: {', '.join(source.description for source in sources) or 'none'}"
 
 
-def _pipewire_objects() -> list[dict]:
+def pipewire_objects() -> list[dict]:
+    """Return what PipeWire has at this moment."""
     try:
         answer = subprocess.run(["pw-dump"], capture_output=True, timeout=ANSWER_SECONDS, check=True)
     except FileNotFoundError as error:
-        raise ToolError("PipeWire is missing, this tool needs it to share the microphone") from error
+        raise ToolError("PipeWire is missing, this tool needs it to share the sound devices") from error
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise ToolError("PipeWire, the sound system, does not answer") from error
     return json.loads(answer.stdout)
@@ -88,6 +94,11 @@ def _sources(objects: list[dict]) -> list[Source]:
                 )
             )
     return sorted(sources, key=lambda source: (not source.is_microphone, source.description))
+
+
+def _output_names(objects: list[dict]) -> list[str]:
+    properties = [(item.get("info") or {}).get("props") or {} for item in objects]
+    return [shown["node.name"] for shown in properties if shown.get("media.class", "").startswith("Audio/Sink")]
 
 
 def _default_name(objects: list[dict]) -> str:

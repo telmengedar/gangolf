@@ -52,7 +52,7 @@ def test_find_source_when_an_effect_has_the_same_description_returns_the_microph
     [
         (laptop(RAW), "SC450USB Mono"),
         (laptop(EFFECT), "SC450USB Voice Effects (effect or virtual, no microphone)"),
-        (laptop("speakers"), "default input of the system"),
+        (laptop("unlisted"), "default input of the system"),
         ([], "default input of the system"),
     ],
 )
@@ -103,3 +103,17 @@ def test_list_sources_when_pipewire_does_not_run_says_so(monkeypatch: pytest.Mon
 
     with pytest.raises(ToolError, match="PipeWire, the sound system, does not answer"):
         list_sources()
+
+
+@pytest.mark.parametrize("media_class", ["Audio/Sink", "Audio/Sink/Virtual"])
+def test_find_source_when_the_default_input_is_an_output_refuses_it(
+    media_class: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    objects = laptop("speakers")
+    next(item for item in objects if item.get("info") and item["info"]["props"]["node.name"] == "speakers")[
+        "info"
+    ]["props"]["media.class"] = media_class
+    install(monkeypatch, tmp_path, objects)
+
+    with pytest.raises(ToolError, match="the default input of the system is the output speakers"):
+        find_source("")

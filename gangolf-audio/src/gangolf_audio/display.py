@@ -128,6 +128,27 @@ class Display:
         """Say that audio arrives again."""
         self._line(f"Microphone: {microphone}")
 
+    def outputs(self, labels: list[str]) -> None:
+        """Number the outputs to choose from."""
+        for number, label in enumerate(labels, 1):
+            self._line(f"{number}  {label}")
+
+    def output_stored(self, name: str) -> None:
+        """Say where the voices are played from now on."""
+        self._line(f"The voices are played on: {name}")
+
+    def speech_model(self, name: str, seconds: float) -> None:
+        """Say how long the speech model took to be ready."""
+        self._line(f"Speech model {name} ready after {seconds:.1f} s")
+
+    def speaking(self, speaker: str, seconds: float) -> None:
+        """Say that a voice has started, and how long its first sound took."""
+        self._line(f"{speaker}: speaking, first sound after {seconds:.1f} s")
+
+    def not_spoken(self, speaker: str, reason: str) -> None:
+        """Say why a text is not spoken."""
+        self._line(f"{speaker}: NOT SPOKEN ({reason})")
+
     def measuring(self, title: str) -> None:
         """Name the part of the measurement that is running."""
         self._line(f"Measuring: {title}")
