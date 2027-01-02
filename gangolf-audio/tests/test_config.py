@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from gangolf_audio.config import Target, load_configuration, store_microphone
+from gangolf_audio.config import Target, load_configuration, store_setting
 from gangolf_audio.errors import ToolError
 
 GANGOLF = '[[targets]]\nname = "A"\nkey = "F7"\nkind = "gangolf"\naddress = "http://a:1/api"\n'
@@ -17,6 +17,9 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
     assert load_configuration(path) == configuration
     assert configuration.model == "qwen3-asr-1.7b"
     assert configuration.keep_recordings is False
+    assert configuration.speech_model == "supertonic-3"
+    assert configuration.voices == {"Selene": "F3", "Gangolf": "M3"}
+    assert configuration.listen_on == ""
     assert configuration.targets == [
         Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),
         Target("Gangolf", "F9", "gangolf", "http://gangolf:8092/api"),
@@ -45,6 +48,10 @@ def test_load_configuration_when_settings_are_left_out_uses_defaults_for_them(tm
         ('model = "other"', "model must be one of qwen3-asr-1.7b, whisper-large-v3-turbo, cohere-transcribe-2.0"),
         ('language = "fr"', "language must be one of auto, de, en"),
         ("names = [1]", "names must be a list of texts"),
+        ('speech_model = "other"', "speech_model must be one of supertonic-3"),
+        ('voices = { Selene = "X1" }', "a voice of supertonic-3 must be one of F1, F2, F3"),
+        ("voices = { Selene = 1 }", "a voice of supertonic-3 must be one of"),
+        ("voices = []", "voices must look like the default"),
         ("targets = []", "targets must have at least one target"),
         ("targets = [1]", "targets must look like the default ones"),
         ('[[targets]]\nname = "A"\nkey = "F8"', "the kind of a target must be one of divoid, gangolf"),
@@ -94,12 +101,12 @@ def test_load_configuration_when_an_address_is_usable_keeps_it(address: str, tmp
 
 
 @pytest.mark.parametrize("before", ['microphone = "SC450USB: USB Audio (hw:2,0)" # old\n', "microphone=''\n", ""])
-def test_store_microphone_when_a_file_exists_changes_only_that_setting(before: str, tmp_path: Path) -> None:
+def test_store_setting_when_a_file_exists_changes_only_that_setting(before: str, tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     rest = f"# my microphone = notes\nkeep_recordings = true\n{GANGOLF}"
     path.write_text(before + rest, encoding="utf-8")
 
-    store_microphone(path, 'Désk \\1 "Mic"')
+    store_setting(path, "microphone", 'Désk \\1 "Mic"')
 
     assert load_configuration(path).microphone == 'Désk \\1 "Mic"'
     assert path.read_text(encoding="utf-8").split("\n", 1)[1] == rest

@@ -8,13 +8,13 @@ from pathlib import Path
 
 from gangolf_audio.errors import ToolError
 from gangolf_audio.models import MODELS
+from gangolf_audio.speech_models import SPEECH_MODELS
 
 LANGUAGES = ("auto", "de", "en")
 TARGET_SETTINGS = {"name": str, "key": str, "kind": str, "address": str}
 KIND_SETTINGS = {"divoid": {"recipient": int, "subject": str}, "gangolf": {}}
 ADDRESS = re.compile(r"https?://[\w-]{1,63}(\.[\w-]{1,63})*(:(?P<port>[0-9]+))?(/[\w.~%/-]*)?", re.ASCII)
 LAST_PORT = 65_535
-MICROPHONE_SETTING = re.compile(r"^[ \t]*microphone[ \t]*=.*$", re.MULTILINE)
 
 DEFAULT_CONFIGURATION = """\
 model = "qwen3-asr-1.7b"
@@ -22,6 +22,9 @@ language = "auto"
 names = ["Gangolf", "Selene", "DiVoid", "OBS"]
 microphone = ""
 keep_recordings = false
+speech_model = "supertonic-3"
+voices = { Selene = "F3", Gangolf = "M3" }
+listen_on = ""
 
 [[targets]]
 name = "Selene"
@@ -60,6 +63,9 @@ class Configuration:
     names: list[str]
     microphone: str
     keep_recordings: bool
+    speech_model: str
+    voices: dict[str, str]
+    listen_on: str
     targets: list[Target]
 
 
@@ -93,15 +99,21 @@ def load_configuration(path: Path) -> Configuration:
         raise ToolError(f"{path}: language must be one of {', '.join(LANGUAGES)}")
     if not all(isinstance(name, str) for name in settings["names"]):
         raise ToolError(f"{path}: names must be a list of texts")
+    if settings["speech_model"] not in SPEECH_MODELS:
+        raise ToolError(f"{path}: speech_model must be one of {', '.join(SPEECH_MODELS)}")
+    voices = SPEECH_MODELS[settings["speech_model"]].voices
+    if not all(voice in voices for voice in settings["voices"].values()):
+        raise ToolError(f"{path}: a voice of {settings['speech_model']} must be one of {', '.join(voices)}")
     return Configuration(**(settings | {"targets": _targets(path, settings["targets"], defaults["targets"])}))
 
 
-def store_microphone(path: Path, name: str) -> None:
-    """Change the microphone in the configuration file and keep everything else."""
-    setting = f"microphone = {json.dumps(name, ensure_ascii=False)}"
+def store_setting(path: Path, setting: str, value: str) -> None:
+    """Change one text setting in the configuration file and keep everything else."""
+    line = f"{setting} = {json.dumps(value, ensure_ascii=False)}"
     written = path.read_text(encoding="utf-8")
-    changed, count = MICROPHONE_SETTING.subn(lambda _: setting, written, count=1)
-    path.write_text(changed if count else f"{setting}\n{written}", encoding="utf-8")
+    pattern = re.compile(rf"^[ \t]*{setting}[ \t]*=.*$", re.MULTILINE)
+    changed, count = pattern.subn(lambda _: line, written, count=1)
+    path.write_text(changed if count else f"{line}\n{written}", encoding="utf-8")
 
 
 def _targets(path: Path, tables: list[dict], defaults: list[dict]) -> list[Target]:

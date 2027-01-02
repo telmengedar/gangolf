@@ -116,6 +116,59 @@ Selene: sent
 
 The seconds are the time the transcription took. If there was no speech, nothing is sent.
 
+## Two voices for the stream
+
+The tool can speak, with one voice for Selene and one for Gangolf, each on its own output that OBS records. The voices are computed on the CPU of this laptop. For now it speaks what you give the command `say`; the answers are not read out by themselves yet.
+
+**Set up the outputs once**, with your headphones plugged in:
+
+```
+uv run --project gangolf-audio gangolf-audio outputs
+```
+
+It creates the outputs `Voice Selene` and `Voice Gangolf`, writes `~/.config/pipewire/pipewire.conf.d/50-gangolf-audio.conf` so that they exist after every login, and asks where you listen. Choose the headphones: through loudspeakers the microphone would hear the voices. The names are an example:
+
+```
+Outputs Voice Selene, Voice Gangolf: ready, and written to …
+1  Built-in Audio Analog Stereo
+2  SC450USB Analog Stereo
+Number of the output you listen on (Enter alone changes nothing): 2
+You listen on: SC450USB Analog Stereo
+```
+
+**Hear them.** The first time this downloads the speech model (400 MB). Without a text it speaks an English and a German sample:
+
+```
+uv run --project gangolf-audio gangolf-audio say Selene
+uv run --project gangolf-audio gangolf-audio say Gangolf "Good evening, and welcome to the stream."
+```
+
+Each text gives a line with your own time:
+
+```
+Selene: speaking, first sound after 0.8 s
+```
+
+**Set up OBS once**, with OBS started after the outputs exist:
+
+1. Add two sources `Audio Output Capture (PulseAudio)`, one with the device `Voice Selene` and one with `Voice Gangolf`.
+2. Mute `Desktop Audio`. It records your headphones too, and the audience would hear each voice twice.
+
+OBS looks for an output only once. If it was running when the outputs were created, or PipeWire was restarted, restart OBS.
+
+Not everything is read out. A text that looks like it holds a key or token is not spoken at all. A sentence with a web address, IP address, e-mail address or file path is left out, as are code blocks and tables. A long text is cut after at most 600 characters. A password made of normal words, or a street address in a sentence, is not recognised.
+
+| Text | Meaning |
+|---|---|
+| `NOT SPOKEN (looks like a key)` | Nothing of the text is read |
+| `NOT SPOKEN (nothing left to say)` | Only things that are not read were in it |
+| `NOT SPOKEN (no voice is set for this name)` | See `voices` under settings |
+| `there is no output Voice …` | Run the command `outputs` |
+| `You do not hear the voices: no listening output is set` | Run the command `outputs` and choose your headphones |
+| `You do not hear it: … is not there` | The audience still hears the voice. Plug the headphones in, or run `outputs` again |
+
+The speech model is [Supertonic 3](https://huggingface.co/Supertone/supertonic-3). Its licence, OpenRAIL-M, forbids some uses: read it before you rely on the voices.
+
 ## When lines take long
 
 End the tool and run this once. It takes about five minutes or more, needs no microphone and sends nothing:
@@ -154,6 +207,9 @@ The file is `~/.config/gangolf-audio/config.toml`. The first start writes it. A 
 | `names` | Gangolf, Selene, DiVoid, OBS | names the model should know. An empty list `[]` switches this off |
 | `microphone` | empty: the system default | the name of the microphone. Set it with the command `microphone`, as described above. Empty or `pipewire` records the default input of the system, also if that is an effect chain. The line `Microphone:` at the start names it |
 | `keep_recordings` | `false` | `true` stores every recording as a WAV file in `~/.local/share/gangolf-audio/recordings`. Nothing there is deleted automatically |
+| `speech_model` | `supertonic-3` | the model that speaks |
+| `voices` | `{ Selene = "F3", Gangolf = "M3" }` | the voice of each target, `F1` to `F5` and `M1` to `M5`. A target without a voice is not spoken |
+| `listen_on` | empty: you hear nothing | the output you listen on. Set it with the command `outputs` |
 | `targets` | Selene F8, Gangolf F9 | the targets, see below |
 
 Each target has a `name`, a `key`, a `kind` and an `address`. The kind `gangolf` is the message API of Gangolf. The kind `divoid` is a user of a DiVoid server and also needs `recipient`, the number of the user, and `subject`, which starts with the tag that the receiver reads. If Selene moves to another server, change these three, store the new key with `login Selene` and start the tool again. A settings file from the version that could not send still works: Selene and Gangolf get the missing values by their names.
@@ -207,6 +263,7 @@ These points could not be checked without the laptop:
 1. Put another window in front, for example the editor. Hold F8, speak, release. The terminal shows Selene and the text, and the editor does not react to F8. Do the same with F9 and Gangolf. Selene answers, and Gangolf answers in the Twitch chat.
 2. The `Model` line names the RTX 4050 and the video memory. Let OBS record beside it and look for dropped frames in its statistics.
 3. Compare the models as described above.
+4. Run `say` for both names while the tool and OBS run. Both are heard in the headphones, OBS shows two separate meters, and the first sound comes after about a second or less.
 
 ## Tests
 

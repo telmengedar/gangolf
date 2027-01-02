@@ -30,12 +30,12 @@ class Source:
 
 def list_sources() -> list[Source]:
     """Return all sources, microphones first."""
-    return _sources(_pipewire_objects())
+    return _sources(pipewire_objects())
 
 
 def find_source(wanted: str) -> Source:
     """Return the source with the wanted name, or the default input of the system, whatever it is."""
-    objects = _pipewire_objects()
+    objects = pipewire_objects()
     sources = _sources(objects)
     if wanted in SYSTEM_DEFAULT:
         default = _default_name(objects)
@@ -63,11 +63,12 @@ def _listed(sources: list[Source]) -> str:
     return f"There are: {', '.join(source.description for source in sources) or 'none'}"
 
 
-def _pipewire_objects() -> list[dict]:
+def pipewire_objects() -> list[dict]:
+    """Return what PipeWire has at this moment."""
     try:
         answer = subprocess.run(["pw-dump"], capture_output=True, timeout=ANSWER_SECONDS, check=True)
     except FileNotFoundError as error:
-        raise ToolError("PipeWire is missing, this tool needs it to share the microphone") from error
+        raise ToolError("PipeWire is missing, this tool needs it to share the sound devices") from error
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise ToolError("PipeWire, the sound system, does not answer") from error
     return json.loads(answer.stdout)

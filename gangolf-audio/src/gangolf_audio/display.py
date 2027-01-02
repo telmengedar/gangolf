@@ -124,6 +124,35 @@ class Display:
         """Say that audio arrives again."""
         self._line(f"Microphone: {microphone}")
 
+    def voice_outputs(self, speakers: list[str], path: Path) -> None:
+        """Name the voice outputs and the PipeWire file that creates them."""
+        self._line(f"Outputs {', '.join(f'Voice {speaker}' for speaker in speakers)}: ready, and written to {path}")
+
+    def outputs(self, labels: list[str]) -> None:
+        """Number the outputs to choose from."""
+        for number, label in enumerate(labels, 1):
+            self._line(f"{number}  {label}")
+
+    def listening_output_stored(self, name: str) -> None:
+        """Say where the voices are heard from now on."""
+        self._line(f"You listen on: {name}")
+
+    def speaking(self, speaker: str, seconds: float) -> None:
+        """Say that a voice has started, and how long its first sound took."""
+        self._line(f"{speaker}: speaking, first sound after {seconds:.1f} s")
+
+    def not_spoken(self, speaker: str, reason: str) -> None:
+        """Say why a text is not spoken."""
+        self._line(f"{speaker}: NOT SPOKEN ({reason})")
+
+    def listening_output_unset(self) -> None:
+        """Say that only the audience hears the voices."""
+        self._line(f"You do not hear the voices: no listening output is set. Choose one with: {COMMAND} outputs")
+
+    def not_heard(self, name: str) -> None:
+        """Say that the voice did not reach the listening output."""
+        self._line(f"You do not hear it: {name} is not there. Choose another one with: {COMMAND} outputs")
+
     def measuring(self, title: str) -> None:
         """Name the part of the measurement that is running."""
         self._line(f"Measuring: {title}")

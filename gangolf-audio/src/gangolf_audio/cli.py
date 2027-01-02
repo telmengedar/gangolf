@@ -8,7 +8,7 @@ from transcribe_cpp import TranscribeError
 
 from gangolf_audio.api_keys import ApiKeys
 from gangolf_audio.comparison import compare
-from gangolf_audio.config import Configuration, Target, load_configuration, store_microphone
+from gangolf_audio.config import Configuration, Target, load_configuration, store_setting
 from gangolf_audio.display import Display
 from gangolf_audio.engine import load_engine
 from gangolf_audio.errors import ToolError
@@ -18,8 +18,10 @@ from gangolf_audio.live import Live
 from gangolf_audio.login import log_in
 from gangolf_audio.measurement import measure
 from gangolf_audio.models import HUGGING_FACE, MODELS, SPEECH_CHECK, ModelStore
+from gangolf_audio.outputs import Output, create_outputs, list_outputs, voice_output
+from gangolf_audio.say import SAMPLES, say
 from gangolf_audio.sender import Sender
-from gangolf_audio.sources import find_source, list_sources
+from gangolf_audio.sources import Source, find_source, list_sources
 from gangolf_audio.transcriber import Transcriber
 from gangolf_audio.x11_keys import X11Keys
 
@@ -36,6 +38,10 @@ def main() -> None:
             _transcribe_folder(arguments.folder, arguments.model or configuration.model, configuration, display)
         elif arguments.command == "microphone":
             _choose_microphone(path, display)
+        elif arguments.command == "outputs":
+            _set_up_outputs(path, configuration, display)
+        elif arguments.command == "say":
+            _say(arguments.speaker, arguments.text, configuration, display)
         elif arguments.command == "compare":
             _compare(configuration, display)
         elif arguments.command == "measure":
@@ -57,6 +63,10 @@ def main() -> None:
 def _parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="gangolf-audio", description="Hold a key, speak, release: the text is sent.")
     commands = parser.add_subparsers(dest="command")
+    commands.add_parser("outputs", help="create the voice outputs and choose where you listen")
+    speak = commands.add_parser("say", help="speak a text, or a sample in English and German, in the voice of a target")
+    speak.add_argument("speaker")
+    speak.add_argument("text", nargs="?")
     transcribe = commands.add_parser("transcribe", help="transcribe every WAV file of a folder")
     transcribe.add_argument("folder", type=Path)
     transcribe.add_argument("--model", choices=MODELS)
@@ -86,16 +96,43 @@ def _listen(configuration: Configuration, display: Display) -> None:
 def _choose_microphone(path: Path, display: Display) -> None:
     sources = list_sources()
     display.microphones([source.label for source in sources])
-    answer = input("Number of the microphone (Enter alone changes nothing): ").strip()
-    if not answer:
+    source = _chosen("Number of the microphone", sources)
+    if source is None:
         return
-    numbered = {str(number): source for number, source in enumerate(sources, 1)}
+    same = [other for other in sources if other.description == source.description]
+    store_setting(path, "microphone", source.name if len(same) > 1 else source.description)
+    display.microphone_stored(source.label)
+
+
+def _set_up_outputs(path: Path, configuration: Configuration, display: Display) -> None:
+    speakers = [target.name for target in configuration.targets]
+    pipewire_file = Path.home() / ".config" / "pipewire" / "pipewire.conf.d" / "50-gangolf-audio.conf"
+    create_outputs(speakers, pipewire_file)
+    display.voice_outputs(speakers, pipewire_file)
+    voices = {voice_output(speaker) for speaker in speakers}
+    outputs = [output for output in list_outputs() if output.name not in voices]
+    display.outputs([output.label for output in outputs])
+    output = _chosen("Number of the output you listen on", outputs)
+    if output is None:
+        return
+    store_setting(path, "listen_on", output.name)
+    display.listening_output_stored(output.label)
+
+
+def _chosen(question: str, choices: list[Source] | list[Output]) -> Source | Output | None:
+    answer = input(f"{question} (Enter alone changes nothing): ").strip()
+    if not answer:
+        return None
+    numbered = {str(number): choice for number, choice in enumerate(choices, 1)}
     if answer not in numbered:
         raise ToolError(f"{answer} is not a number of this list, nothing was changed")
-    source = numbered[answer]
-    same = [other for other in sources if other.description == source.description]
-    store_microphone(path, source.name if len(same) > 1 else source.description)
-    display.microphone_stored(source.label)
+    return numbered[answer]
+
+
+def _say(speaker: str, text: str | None, configuration: Configuration, display: Display) -> None:
+    _find_target(speaker, configuration)
+    store = ModelStore(_data_folder() / "models" / configuration.speech_model, HUGGING_FACE, display.download)
+    say(speaker, [text] if text is not None else list(SAMPLES), configuration, store, display)
 
 
 def _log_in(targets: list[Target], display: Display) -> None:
