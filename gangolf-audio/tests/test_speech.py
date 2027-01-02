@@ -77,6 +77,29 @@ def test_speak_when_a_german_text_has_terms_puts_english_sounds_between(monkeypa
     assert ids == ["<de>", "literal Der", "Pull Request", "literal  in", "[DiVoid](/dˈivɔɪd/)", "literal ."]
 
 
+def test_speak_when_the_english_sounds_of_a_term_hold_spaces_leaves_them_out_in_a_german_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model_speech, model, _ = speech(monkeypatch, SOUNDS)
+    space = model.frontend._literal(" ")[0]
+    german = model_speech._encode
+    english = ["<en>", "<en:p>", space, "<en:r>"]
+    asked = []
+
+    def encode(language: str, text: str, **options: object) -> list:
+        if language == "de":
+            return german(language, text, **options)
+        asked.append(text)
+        return english if text else english[:1]
+
+    model_speech._encode = encode
+
+    ids = model.frontend.encode("de", "Der Pull Request.")
+
+    assert asked[0] == "Pull Request"
+    assert ids == ["<de>", "literal Der", "<en:p>", "<en:r>", "literal ."]
+
+
 def test_speak_when_a_german_text_with_a_term_has_numbers_reads_them_as_without_the_term(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

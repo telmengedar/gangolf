@@ -54,14 +54,16 @@ class PokkaSpeech:
             if number % 2:
                 ids += self._english(written[part.casefold()])
             else:
-                # The model of pokka-tts 1.2.0 stops speaking at a space token in front of English sounds, and it has
-                # no public way to put those into a sentence of another language.
+                # The model of pokka-tts 1.2.0 stops speaking at a space token in front of or between English sounds
+                # in a sentence of another language, and it has no public way to put them into one.
                 ids += self._model.frontend._literal(part.rstrip())
         return ids
 
     def _english(self, term: str) -> list[int]:
         marked = self._terms.sub(self._marked, term)
-        return self._encode("en", marked, allow_overrides=True)[len(self._encode("en", "")):]
+        sounds = self._encode("en", marked, allow_overrides=True)[len(self._encode("en", "")):]
+        space = self._model.frontend._literal(" ")
+        return [token for token in sounds if token not in space]
 
     def _marked(self, found: re.Match) -> str:
         sounds = self._sounds[found[0].casefold()]
