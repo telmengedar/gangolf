@@ -63,7 +63,7 @@ func TestV3IRCSubmissionIsNotConfirmedDelivery(t *testing.T) {
 				json.NewEncoder(w).Encode(body)
 			}))
 			defer server.Close()
-			client := messages.New(server.URL, testKey, "99", server.Client(), slog.New(slog.NewTextHandler(&logs, nil)))
+			client := messages.New(server.URL, testKey, "99", []window.Key{{Service: "Twitch", Channel: "123"}}, server.Client(), slog.New(slog.NewTextHandler(&logs, nil)))
 			receipt, err := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
 			var submission *messages.UnconfirmedSubmission
 			accepted := errors.As(err, &submission)

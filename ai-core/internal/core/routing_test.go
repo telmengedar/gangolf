@@ -185,18 +185,6 @@ func TestARoutedAwayChannelNeverTakesATurn(t *testing.T) {
 	}
 }
 
-func TestAListedRoutedChannelIsNotWarnedAboutAsUnlisted(t *testing.T) {
-	r := newRoutedRig(t, hostToStream())
-	r.bootstrap(t)
-	r.hostSpeaks(hostLine)
-
-	r.quiet()
-
-	if strings.Contains(r.logs.String(), "not in GANGOLF_CHANNELS") {
-		t.Fatalf("logs = %s, want no unlisted warning for a configured source", r.logs.String())
-	}
-}
-
 func TestARoutedLineWrittenDuringARunIsContextAndStartsNoFollowUpRun(t *testing.T) {
 	r := newRoutedRig(t, hostToStream())
 	r.bootstrap(t)

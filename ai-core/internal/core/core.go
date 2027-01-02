@@ -58,7 +58,6 @@ type Core struct {
 	log             *slog.Logger
 	now             func() time.Time
 	labels          []string
-	unlisted        map[window.Key]bool
 	closing         map[window.Key]bool
 	violations      map[window.Key][]time.Time
 	memoryReviewers map[window.Key]MemoryReviewer
@@ -71,7 +70,6 @@ type Core struct {
 // New returns a core wired to its two collaborators; now supplies the clock.
 func New(cfg Config, messages Messages, runner Runner, log *slog.Logger, now func() time.Time) *Core {
 	return &Core{
-		unlisted:        make(map[window.Key]bool),
 		closing:         make(map[window.Key]bool),
 		violations:      make(map[window.Key][]time.Time),
 		memoryReviewers: cfg.MemoryReviewers,

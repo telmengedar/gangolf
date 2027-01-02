@@ -36,38 +36,6 @@ func finishes(t *testing.T, what string, run func()) {
 	}
 }
 
-func TestUnlistedChannelIsNamedOnceInTheLogs(t *testing.T) {
-	r := newRig(t)
-	r.bootstrap(t)
-	r.advance(time.Second)
-	r.messages.add(window.Key{Service: "Twitch", Channel: "Stream"}, "vesper", "wrong case", r.clock)
-
-	r.tick()
-	r.advance(pollInterval)
-	r.tick()
-
-	logs := r.logs.String()
-	if strings.Count(logs, "not in GANGOLF_CHANNELS") != 1 || !strings.Contains(logs, "service=Twitch") || !strings.Contains(logs, "channel=Stream") {
-		t.Fatalf("logs = %s, want the unlisted channel named exactly once", logs)
-	}
-	if len(r.runner.calls) != 0 {
-		t.Fatalf("runs = %d, want an unlisted channel never answered", len(r.runner.calls))
-	}
-}
-
-func TestListedChannelIsNeverReportedAsUnlisted(t *testing.T) {
-	r := newRig(t)
-	r.bootstrap(t)
-	r.advance(time.Second)
-	r.messages.add(channel, "vesper", "hello", r.clock)
-
-	r.tick()
-
-	if strings.Contains(r.logs.String(), "not in GANGOLF_CHANNELS") {
-		t.Fatalf("logs = %s, want no warning for a listed channel", r.logs.String())
-	}
-}
-
 func TestRunFailureLogsTheDroppedSurplus(t *testing.T) {
 	r := newRig(t)
 	r.runner.err = errors.New("model_unavailable")

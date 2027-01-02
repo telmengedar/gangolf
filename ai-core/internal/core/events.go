@@ -178,24 +178,19 @@ func (c *Core) consumeFence(feed messages.Feed, all bool) error {
 	}
 }
 func (c *Core) ingestEvent(line window.Line, all bool) {
-	if targets, ok := c.routes[line.Key]; ok {
-		if !all && len(c.closing) == 0 && !line.Own {
-			c.log.Info("read a live line", "service", line.Service, "channel", line.Channel, "id", line.ID, "delayMs", c.now().Sub(line.Time).Milliseconds())
+	if !all && len(c.closing) == 0 && !line.Own {
+		c.log.Info("read a live line", "service", line.Service, "channel", line.Channel, "id", line.ID, "delayMs", c.now().Sub(line.Time).Milliseconds())
+	}
+	short := c.minWords[line.Key] > 0 && words(line.Text) < c.minWords[line.Key]
+	for _, target := range c.routes[line.Key] {
+		copied := line
+		copied.Key = target
+		copied.CannotStartRun = short
+		added := c.windows.Ingest([]window.Line{copied}, c.now())
+		closing := c.closing[target]
+		if added > 0 && (all || closing) && c.windows.MarkLineAnswered(target, line.ID) && closing {
+			c.log.Info("kept a line written during the run as context", "service", target.Service, "channel", target.Channel, "id", line.ID)
 		}
-		short := c.minWords[line.Key] > 0 && words(line.Text) < c.minWords[line.Key]
-		for _, target := range targets {
-			copied := line
-			copied.Key = target
-			copied.CannotStartRun = short
-			added := c.windows.Ingest([]window.Line{copied}, c.now())
-			closing := c.closing[target]
-			if added > 0 && (all || closing) && c.windows.MarkLineAnswered(target, line.ID) && closing {
-				c.log.Info("kept a line written during the run as context", "service", target.Service, "channel", target.Channel, "id", line.ID)
-			}
-		}
-	} else if !c.unlisted[line.Key] {
-		c.unlisted[line.Key] = true
-		c.log.Warn("ignoring a channel that is not in GANGOLF_CHANNELS", "service", line.Service, "channel", line.Channel)
 	}
 }
 

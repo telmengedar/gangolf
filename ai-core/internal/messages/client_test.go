@@ -23,14 +23,59 @@ func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)
 func inbound(id, author, name string) map[string]any {
 	return map[string]any{"id": id, "channelId": "900", "userId": "800", "service": "Twitch", "channel": "123", "user": map[string]string{"service": "Twitch", "serviceId": author, "name": name}, "time": "2026-10-13T12:00:00Z", "chunks": []map[string]any{{"type": 0, "data": "hello chat"}}, "source": map[string]string{"kind": "twitch", "messageId": "source-id"}}
 }
+func listedChannels() []window.Key {
+	return []window.Key{{Service: "Twitch", Channel: "123"}, {Service: "localhost", Channel: "host"}, {Service: "discord", Channel: "general"}}
+}
 func clientFor(t *testing.T, handler http.HandlerFunc) *messages.Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return messages.New(server.URL+"/api/", testKey, "99", server.Client(), quiet())
+	return messages.New(server.URL+"/api/", testKey, "99", listedChannels(), server.Client(), quiet())
 }
 func page(w http.ResponseWriter, rows []map[string]any, total int, next any) {
 	json.NewEncoder(w).Encode(map[string]any{"result": rows, "total": total, "continue": next})
+}
+func localRow(id string) map[string]any {
+	return map[string]any{"id": id, "service": "localhost", "channel": "host", "user": map[string]string{"service": "localhost", "serviceId": "host", "name": "Rugenforth"}, "time": "2026-10-13T12:00:00Z", "chunks": []map[string]any{{"type": 0, "data": "hallo"}}}
+}
+func TestV3LocalRowIsReadWithoutTwitchSource(t *testing.T) {
+	sourced := localRow("2")
+	sourced["source"] = map[string]string{"kind": "twitch", "messageId": "source-id"}
+	outgoing := localRow("3")
+	outgoing["delivery"] = map[string]string{"state": "sent"}
+	third := localRow("4")
+	third["service"], third["channel"] = "discord", "general"
+	client := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		page(w, []map[string]any{localRow("1"), sourced, outgoing, third}, 4, nil)
+	})
+	lines, err := client.List(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(lines) != 2 || lines[1].Key != (window.Key{Service: "discord", Channel: "general"}) {
+		t.Fatalf("lines=%+v err=%v", lines, err)
+	}
+	if lines[0].ID != "1" || lines[0].Key != (window.Key{Service: "localhost", Channel: "host"}) || lines[0].Speaker != "Rugenforth" || lines[0].Text != "hallo" || lines[0].SourceMessageID != "" || lines[0].Own {
+		t.Fatalf("line=%+v", lines[0])
+	}
+}
+func TestV3UnlistedChannelsAreDroppedAndNamedOnce(t *testing.T) {
+	stray := func(id, channel string) map[string]any {
+		row := inbound(id, "11", "viewer")
+		row["channel"] = channel
+		return row
+	}
+	logs := &strings.Builder{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page(w, []map[string]any{inbound("1", "11", "viewer"), stray("2", "456"), stray("3", "456"), stray("4", "789")}, 4, nil)
+	}))
+	defer server.Close()
+	client := messages.New(server.URL, testKey, "99", listedChannels(), server.Client(), slog.New(slog.NewTextHandler(logs, nil)))
+	lines, err := client.List(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil || len(lines) != 1 || lines[0].ID != "1" {
+		t.Fatalf("lines=%+v err=%v", lines, err)
+	}
+	warnings := logs.String()
+	if strings.Count(warnings, "not in GANGOLF_CHANNELS") != 2 || strings.Count(warnings, "service=Twitch channel=456") != 1 || strings.Count(warnings, "service=Twitch channel=789") != 1 {
+		t.Fatalf("logs=%s", warnings)
+	}
 }
 func TestV3MessageIdentityAndOwnEcho(t *testing.T) {
 	rows := []map[string]any{inbound("1", "99", "ChangedName"), inbound("2", "11", "GangolfBot")}
@@ -184,7 +229,7 @@ func TestV3PostRequiresConfirmedSent(t *testing.T) {
 	}
 }
 func TestV3TransportAndAuthenticationErrorsNeverExposeSecrets(t *testing.T) {
-	client := messages.New("http://example.invalid", testKey, "99", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) { return nil, errors.New(testKey) })}, quiet())
+	client := messages.New("http://example.invalid", testKey, "99", nil, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) { return nil, errors.New(testKey) })}, quiet())
 	for _, err := range []error{func() error { _, e := client.List(context.Background(), time.Now()); return e }(), func() error {
 		_, e := client.Post(context.Background(), window.Key{Service: "Twitch", Channel: "123"}, "reply")
 		return e
@@ -201,7 +246,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func TestV3PostDisablesTransportReplayAndReportsSafeFailureReference(t *testing.T) {
 	attempts := 0
-	client := messages.New("http://example.invalid", testKey, "99", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	client := messages.New("http://example.invalid", testKey, "99", nil, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		attempts++
 		if r.GetBody != nil {
 			t.Error("post body is replayable")
@@ -218,7 +263,7 @@ func TestV3PostDisablesTransportReplayAndReportsSafeFailureReference(t *testing.
 }
 func TestV3PostRejectsUnsupportedTargetsBeforeHTTP(t *testing.T) {
 	attempts := 0
-	client := messages.New("http://example.invalid", testKey, "99", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	client := messages.New("http://example.invalid", testKey, "99", nil, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		attempts++
 		return nil, errors.New("unexpected request")
 	})}, quiet())
