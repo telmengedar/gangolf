@@ -113,8 +113,19 @@ jobs:
             esac
             read -r name version _ <<< "$package"
             source=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$name-${version#v}")
-            add "Rust package $name ${version#v} ($licence)" "${source[0]}"/LICENSE*
+            mapfile -t texts < <(find "${source[0]}" -name 'LICENSE*' | sort)
+            [ "${#texts[@]}" -gt 0 ]
+            add "Rust package $name ${version#v} ($licence)" "${texts[@]}"
+            echo "${source[0]}/src" >> crate-sources.txt
           done < linked.txt
+
+          mapfile -t crates < crate-sources.txt
+          grep -rhIE --exclude-dir=kleidiai --exclude=ggml-sycl.h \
+            'SPDX-(FileCopyrightText|License-Identifier)|[Cc]opyright:? *(\([Cc]\)|©)? *[0-9]{4}|adapted from arm limited' \
+            servers/ggml/src "$vendor" servers/ggml/ggml/include servers/ggml/ggml/src \
+            "$textnorm/src" "$textnorm/include" "${crates[@]}" > notices.txt
+          sed -E 's/^[[:space:]\/*#!;-]+//' notices.txt | LC_ALL=C sort -u > part.txt
+          add "Every copyright and licence line in the compiled sources" part.txt
 
           add "Rust standard library: copyright and licences" "$rust/COPYRIGHT-library.html"
           add "Rust standard library: MIT" "$rust/licenses/MIT.txt"
@@ -131,6 +142,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
