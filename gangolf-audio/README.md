@@ -30,7 +30,7 @@ curl -sS http://gangolf:8092/api/v3/users/42/tokens -H @<(printf 'Authorization:
 unset ADMIN
 ```
 
-**Store both.** This asks for the two keys, one after the other. Nothing you paste appears until the command has ended, so it may be seen on stream. Wait for each question: what you paste earlier is thrown away.
+**Store both.** This asks for the two keys, one after the other. **Paste nothing before the first question is on screen:** until then the program is not running yet, and a pasted key is shown. From the first question until the command ends nothing you paste appears. Wait for each question: what you paste earlier is thrown away.
 
 ```
 uv run --project gangolf-audio gangolf-audio setup
