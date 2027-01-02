@@ -118,7 +118,7 @@ The seconds are the time the transcription took. `cohere-transcribe-2.0` does no
 
 ## Two voices for the stream
 
-**Selene and Gangolf speak with AI voices.** They are computed by a speech model; no person is speaking. The sources and licences are named below the settings of the voices.
+**Selene and Gangolf speak with AI voices.** They are computed by a speech model; no person is speaking. The sources and licences are named at the end of this section.
 
 The tool can speak, with one voice for Selene and one for Gangolf. The voices are computed on two CPUs of this laptop, not on the graphics card. For now it speaks what you give the command `say`; the answers are not read out by themselves yet.
 
