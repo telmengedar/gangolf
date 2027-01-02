@@ -149,15 +149,15 @@ def test_say_when_the_languages_have_different_models_loads_each_with_the_voices
             return []
 
     models = tmp_path / ".local" / "share" / "gangolf-audio" / "models"
-    for name in ("first", "second"):
+    for name, voice in (("first", "V"), ("second", "X")):
         file = ModelFile("maker/model", "revision", "model.bin", 0, "unused, the file is there")
         needed = ModelFile("maker/model", "revision", "needed.bin", 0, "unused, the file is there")
         unused = ModelFile("maker/model", "revision", "unused.bin", 0, "never fetched")
-        monkeypatch.setitem(SPEECH_MODELS, name, SpeechModel((file,), {"V": needed, "W": unused}, Silent))
+        monkeypatch.setitem(SPEECH_MODELS, name, SpeechModel((file,), {voice: needed, "W": unused}, Silent))
         (models / name).mkdir(parents=True)
         (models / name / "model.bin").touch()
         (models / name / "needed.bin").touch()
-    voices = 'voices = { Selene = { en = { model = "first", voice = "V" }, de = { model = "second", voice = "V" } } }'
+    voices = 'voices = { Selene = { en = { model = "first", voice = "V" }, de = { model = "second", voice = "X" } } }'
     write_settings(tmp_path, f'play_on = "desktop"\n{voices}\n')
     player(monkeypatch, tmp_path, 0)
 

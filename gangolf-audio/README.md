@@ -235,11 +235,11 @@ de = { model = "pokka", voice = "de" }
 
 Only the voices named here are downloaded.
 
-**Pronunciations.** A term in this list is said as an English word, also in a German sentence. The value is how it sounds, written in [IPA](https://en.wikipedia.org/wiki/Help:IPA/English), or empty for the usual English way. Upper and lower case do not count, and only whole words are found. How `DiVoid` is said is assumed here, as di-VOID:
+**Pronunciations.** A term in this list is said as an English word, also in a German sentence. The value is how it sounds, written in [IPA](https://en.wikipedia.org/wiki/Help:IPA/English), or empty for the usual English way. Upper and lower case do not count, and only whole words are found. A sound the model does not know is refused. `DiVoid` is said as one word, Dee-Void, with a light stress on the first syllable:
 
 ```
 [pronunciations]
-DiVoid = "dɪvˈɔɪd"
+DiVoid = "dˈivɔɪd"
 "Pull Request" = ""
 Retry = ""
 mergen = "mˈɜɹdʒən"

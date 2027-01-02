@@ -23,7 +23,7 @@ def test_load_configuration_when_missing_writes_the_defaults(tmp_path: Path) -> 
         "Selene": {"en": Voice("pokka", "en-gb-f"), "de": Voice("pokka", "en-gb-f")},
         "Gangolf": {"en": Voice("pokka", "en-us-m2"), "de": Voice("pokka", "de")},
     }
-    assert configuration.pronunciations["DiVoid"] == "dɪvˈɔɪd"
+    assert configuration.pronunciations["DiVoid"] == "dˈivɔɪd"
     assert configuration.play_on == ""
     assert configuration.targets == [
         Target("Selene", "F8", "divoid", "https://divoid.mamgo.io/api", 2, "[teams] voice"),

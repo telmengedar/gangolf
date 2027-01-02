@@ -35,7 +35,7 @@ en = { model = "pokka", voice = "en-us-m2" }
 de = { model = "pokka", voice = "de" }
 
 [pronunciations]
-DiVoid = "dɪvˈɔɪd"
+DiVoid = "dˈivɔɪd"
 "Pull Request" = ""
 Retry = ""
 mergen = "mˈɜɹdʒən"

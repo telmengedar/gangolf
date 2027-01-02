@@ -4,11 +4,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pokka.frontend.normalizer import normalize_text
 
 from gangolf_audio import pokka_speech
+from gangolf_audio.errors import ToolError
 from gangolf_audio.pokka_speech import PokkaSpeech
 
-SOUNDS = {"DiVoid": "dɪvˈɔɪd", "Retry": "", "Pull Request": ""}
+SOUNDS = {"DiVoid": "dˈivɔɪd", "Retry": "", "Pull Request": ""}
 
 
 class Frontend:
@@ -64,17 +66,71 @@ def test_speak_when_an_english_text_has_a_term_with_sounds_marks_it(monkeypatch:
 
     model.frontend.encode("en", "divoid has a retry.")
 
-    assert model.frontend.asked == [("en", "[divoid](/dɪvˈɔɪd/) has a retry.", True)]
+    assert model.frontend.asked == [("en", "[divoid](/dˈivɔɪd/) has a retry.", True)]
 
 
 def test_speak_when_a_german_text_has_terms_puts_english_sounds_between(monkeypatch: pytest.MonkeyPatch) -> None:
     _, model, _ = speech(monkeypatch, SOUNDS)
 
-    ids = model.frontend.encode("de", "Der Pull Request in DiVoid.")
+    ids = model.frontend.encode("de", "Der Pull Request in divoid.")
+
+    assert ids == ["<de>", "literal Der", "Pull Request", "literal  in", "[DiVoid](/dˈivɔɪd/)", "literal ."]
+
+
+def test_speak_when_a_german_text_with_a_term_has_numbers_reads_them_as_without_the_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, model, _ = speech(monkeypatch, SOUNDS)
+    sentence = "92 ist 14 Zeilen lang, in DiVoid am 3.1. schon 1.250 Knoten."
+
+    ids = model.frontend.encode("de", sentence)
 
     assert ids == [
-        "<de>", "literal Der ", "Pull Request", "literal  in ", "[DiVoid](/dɪvˈɔɪd/)", "literal ."
+        "<de>",
+        "literal zweiundneunzig ist vierzehn Zeilen lang, in",
+        "[DiVoid](/dˈivɔɪd/)",
+        "literal  am dritten Januar schon eintausendzweihundertfünfzig Knoten.",
     ]
+    assert ids[1].removeprefix("literal ") + " DiVoid" + ids[3].removeprefix("literal ") == normalize_text(sentence, "de")
+
+
+@pytest.mark.parametrize("term", ["C++", ".NET", "GPT-4"])
+def test_speak_when_a_term_has_signs_or_digits_finds_it_in_a_german_text(
+    term: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, model, _ = speech(monkeypatch, {term: ""})
+
+    ids = model.frontend.encode("de", f"Nimm {term} dafür.")
+
+    assert ids == ["<de>", "literal Nimm", term, "literal  dafür."]
+
+
+def test_speak_when_a_term_has_signs_marks_it_in_an_english_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, model, _ = speech(monkeypatch, {"C++": "sˈi"})
+
+    model.frontend.encode("en", "Use C++ now.")
+
+    assert model.frontend.asked == [("en", "Use [C++](/sˈi/) now.", True)]
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_speak_when_a_term_begins_another_takes_the_longer_one(
+    language: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, model, _ = speech(monkeypatch, {"Pull": "pˈʊl", "Pull Request": "ɹ"})
+
+    model.frontend.encode(language, "Der Pull Request.")
+
+    marked = [text for asked_language, text, _ in model.frontend.asked if asked_language == "en" and text]
+    assert marked == [("Der " if language == "en" else "") + "[Pull Request](/ɹ/)" + ("." if language == "en" else "")]
+
+
+@pytest.mark.parametrize("sounds", ["nope7", "a/b", "/dˈivɔɪd/", " "])
+def test_init_when_a_sound_notation_is_not_english_ipa_refuses_it_before_loading(
+    sounds: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ToolError, match="is not the sound of DiVoid in English IPA"):
+        speech(monkeypatch, {"DiVoid": sounds})
 
 
 @pytest.mark.parametrize("sounds", [SOUNDS, {}])

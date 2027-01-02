@@ -248,3 +248,7 @@ def test_clean_up_when_a_fence_stands_inside_a_line_of_a_block_keeps_the_block_c
 def test_clean_up_when_a_key_hides_in_a_link_target_or_markup_refuses_it(text: str) -> None:
     with pytest.raises(ToolError, match="^looks like a key$"):
         clean_up(text)
+
+
+def test_clean_up_when_a_long_server_name_with_digits_has_a_path_leaves_the_sentence_out_and_refuses_nothing() -> None:
+    assert clean_up("Done. Open build42.internal.example.com/status now.") == "Done."

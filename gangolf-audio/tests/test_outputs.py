@@ -13,7 +13,9 @@ from gangolf_audio.config import load_configuration
 from gangolf_audio.errors import ToolError
 from gangolf_audio.microphone import Microphone
 from gangolf_audio.player import play
+from gangolf_audio.outputs import list_outputs
 from gangolf_audio.speech_models import SpeechModel
+from pipewire import install, source
 from real_pipewire import RATE, RealPipeWire, loud_samples, wait_for
 
 @pytest.fixture
@@ -207,3 +209,13 @@ def test_say_when_interrupted_ends_the_voice_at_once(
 
     assert speech.asked
     assert 0.3 * RATE < loud["desktop"] < 4 * RATE
+
+
+def test_list_outputs_when_an_output_is_virtual_lists_it_after_the_devices(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    virtual = source("mix", "Desktop Audio", **{"media.class": "Audio/Sink/Virtual"})
+    device = source("speakers", "Speakers", **{"media.class": "Audio/Sink", "device.id": 51})
+    install(monkeypatch, tmp_path, [virtual, device])
+
+    assert [output.label for output in list_outputs()] == ["Speakers", "Desktop Audio (effect or virtual, no device)"]
